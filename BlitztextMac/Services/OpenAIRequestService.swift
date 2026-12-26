@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 /// Modellnamen an einer Stelle.
 ///
@@ -14,6 +15,13 @@ enum OpenAIModels {
 /// Schickt Anfragen ab und wiederholt sie bei kurzen Aussetzern, damit ein Diktat
 /// nicht wegen eines WLAN-Wacklers verloren geht.
 enum OpenAIRequestService {
+    private static let logger = Logger(subsystem: "app.blitztext.mac", category: "OpenAI")
+
+    /// Hält fest, welches Modell geantwortet hat. Nie Text oder Schlüssel.
+    static func logAnswer(model: String) {
+        logger.notice("Antwort von Modell \(model, privacy: .public)")
+    }
+
     private static let retryDelays: [Double] = [0.6, 1.5]
 
     static func send(_ request: URLRequest, session: URLSession) async throws -> (Data, HTTPURLResponse) {

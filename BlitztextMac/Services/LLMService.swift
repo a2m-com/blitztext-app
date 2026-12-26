@@ -118,12 +118,13 @@ enum LLMService {
         let current = OpenAIChatRequest(model: OpenAIModels.rewrite, messages: messages, reasoningEffort: "none")
         let legacy = OpenAIChatRequest(model: OpenAIModels.legacyRewrite, messages: messages, reasoningEffort: nil)
 
+        var model = current.model
         var (data, response) = try await send(current, apiKey: apiKey)
         if OpenAIRequestService.shouldTryNextVariant(status: response.statusCode) {
             let (legacyData, legacyResponse) = try await send(legacy, apiKey: apiKey)
             // Scheitert auch der Rückfall, ist die Meldung zum aktuellen Modell die hilfreichere.
             if legacyResponse.statusCode == 200 {
-                (data, response) = (legacyData, legacyResponse)
+                (data, response, model) = (legacyData, legacyResponse, legacy.model)
             }
         }
 
@@ -131,6 +132,7 @@ enum LLMService {
             throw LLMError.apiError(openAIErrorMessage(from: data) ?? "Status \(response.statusCode)")
         }
 
+        OpenAIRequestService.logAnswer(model: model)
         let result = try JSONDecoder().decode(OpenAIChatResponse.self, from: data)
         guard let content = result.choices?.first?.message?.content,
               !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {

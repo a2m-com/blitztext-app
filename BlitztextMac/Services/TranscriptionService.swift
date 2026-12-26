@@ -88,6 +88,7 @@ enum TranscriptionService {
                     throw TranscriptionError.apiError(lastFailure)
                 }
 
+                OpenAIRequestService.logAnswer(model: fields.first { $0.name == "model" }?.value ?? "unbekannt")
                 let text = (try JSONDecoder().decode(TranscriptionResponse.self, from: data)).text
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !text.isEmpty else {
