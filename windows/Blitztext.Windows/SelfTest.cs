@@ -109,6 +109,9 @@ internal static class SelfTest
                 await Task.Delay(900);
                 Check("Diktat wird eingefügt", box.Text == fake.Transcript);
                 Check("Text bleibt in der Zwischenablage", Clipboard.GetText() == fake.Transcript);
+                Check("Text bleibt aus Verlauf und Cloud der Zwischenablage heraus",
+                    new[] { "ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory", "CanUploadToCloudClipboard" }
+                        .All(f => Clipboard.TryGetData<MemoryStream>(f, out var flag) && flag.Length >= 4 && flag.ToArray().All(b => b == 0)));
                 Check("Diktat steht im Verlauf", app.History.Count == 1 && app.History[0].Text == fake.Transcript);
 
                 box.Clear();

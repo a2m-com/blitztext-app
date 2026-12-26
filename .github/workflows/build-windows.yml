@@ -17,6 +17,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
       - run: dotnet test windows/Blitztext.Tests
   installer:
     name: Installer bauen und auf Windows prüfen
@@ -24,6 +27,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
       - name: App bauen
         run: dotnet publish windows/Blitztext.Windows -c Release -o windows/publish
       - name: Installer bauen
