@@ -37,3 +37,6 @@ windows/**/obj/
 windows/publish/
 windows/ausgabe/
 windows/pruefung/
+
+# Fertige Pakete
+Blitztext-*.zip
