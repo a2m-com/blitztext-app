@@ -254,9 +254,6 @@ internal static class SelfTest
                     var programs = 0;
                     ProgramOutput.Visit(_ => programs++);
                     log.WriteLine($"INFO    Programme mit Ton: {programs}");
-                    var players = new Players();
-                    try { await players.PauseAsync(); await players.ResumeAsync(); Check("Mediensteuerung antwortet", true); }
-                    catch (Exception e) { log.WriteLine("INFO    Mediensteuerung: " + e.Message); }
                     await muter.MuteAsync();
                     var loud = 0;
                     ProgramOutput.Visit(o => { if (!o.Muted) loud++; });

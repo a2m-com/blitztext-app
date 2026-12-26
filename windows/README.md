@@ -26,7 +26,7 @@ Alle Belegungen lassen sich unter **Einstellungen > Tasten** ändern, auch auf M
 
 - **Keine Anzeige beim Drücken:** Unter **Tasten** eine andere Belegung wählen. Die Fn-Taste selbst geht nicht, Windows meldet sie den Programmen nicht.
 - **Der Anfang fehlt:** Erst sprechen, wenn die Anzeige von „Moment …“ auf Rot wechselt. Bluetooth-Kopfhörer wie AirPods brauchen dafür ein bis zwei Sekunden, ein USB-Mikrofon praktisch keine.
-- **Musik beim Diktieren:** Blitztext blendet sie aus, hält sie an und lässt sie danach weiterlaufen (**Allgemein > Musik während der Aufnahme anhalten**). Mit AirPods dauert der Wechsel vorher und nachher je etwa eine Sekunde, weil sie zum Aufnehmen in den Telefonmodus gehen. Mit einem anderen Mikrofon, zum Beispiel per USB, entfällt das.
+- **Musik beim Diktieren:** Blitztext blendet sie aus und danach wieder ein, sie läuft dabei weiter (**Allgemein > Musik während der Aufnahme ausblenden**). Mit AirPods dauert der Wechsel vorher und nachher je etwa eine Sekunde, weil sie zum Aufnehmen in den Telefonmodus gehen. Mit einem anderen Mikrofon, zum Beispiel per USB, entfällt das.
 - **Kein Ton:** Unter **Allgemein > Mikrofon** auf **Testen** klicken. Virtuelle Mikrofone (Oculus, Steam) liefern nur Stille.
 - **Sonst:** Rechtsklick auf das Symbol neben der Uhr, **Protokoll zeigen**. Darin stehen Gerät und Fehler, nie Texte oder der Key.
 

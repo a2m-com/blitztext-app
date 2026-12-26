@@ -13,24 +13,16 @@ public interface IOutput
     float Volume { get; set; }
 }
 
-/// <summary>Pause und Weiter wie mit den Medientasten, aber nur für das, was wirklich läuft.</summary>
-public interface IPlayers
-{
-    Task PauseAsync();
-    /// <summary>Spielt nur weiter, was <see cref="PauseAsync"/> angehalten hat.</summary>
-    Task ResumeAsync();
-}
-
 /// <summary>
-/// Blendet Musik vor der Aufnahme aus, hält sie an und lässt sie danach weiterlaufen, von leise auf die alte Lautstärke.
-/// Was sich nicht anhalten lässt (Spiele, manche Radios), ist so lange stumm.
+/// Blendet vor der Aufnahme alle Programme aus und danach wieder auf die alte Lautstärke ein.
+/// Bewusst ohne Pause: Musik und Radio laufen weiter und können so nicht hängen bleiben.
 /// Nicht das Gerät: Bluetooth-Kopfhörer wechseln beim Aufnehmen in den Telefonmodus und vergessen dabei die Stummschaltung.
 /// </summary>
 /// <param name="visit">Geht alle Programme durch, die gerade einen Regler haben.</param>
 /// <param name="held">Noch stumme Programme vom letzten Mal, falls Blitztext mittendrin beendet wurde.</param>
 /// <param name="save">Merkt sich die stummen Programme mit ihrer alten Lautstärke.</param>
 public sealed class OutputMuter(
-    Action<Action<IOutput>> visit, IPlayers players, Action<string> log, TimeSpan bluetoothPause, TimeSpan step,
+    Action<Action<IOutput>> visit, Action<string> log, TimeSpan bluetoothPause, TimeSpan step,
     Dictionary<string, float>? held = null, Action<Dictionary<string, float>>? save = null)
 {
     private const int Steps = 12;
@@ -73,7 +65,6 @@ public sealed class OutputMuter(
             HoldAll(output => output.Muted = true);
             log($"Stumm: {_held.Count} Programme{(playing ? ", es lief Musik" : "")}{(bluetooth ? " über Bluetooth" : "")}");
         }
-        await Try(players.PauseAsync);
         return bluetooth;
     }
 
@@ -102,7 +93,6 @@ public sealed class OutputMuter(
                 HoldAll(output => output.Muted = true);
             }
         }
-        await Try(players.ResumeAsync);
         for (var i = 0; i <= Steps; i++)
         {
             if (i > 0) await Task.Delay(step);
@@ -124,13 +114,6 @@ public sealed class OutputMuter(
             _run++;
             Restore(1);
         }
-        _ = Try(players.ResumeAsync);
-    }
-
-    private async Task Try(Func<Task> action)
-    {
-        try { await action(); }
-        catch (Exception e) { log("Pause oder Weiter ging nicht: " + e.Message); }
     }
 
     /// <summary>Merkt sich die alte Lautstärke, bevor <paramref name="silence"/> sie ändert.</summary>
