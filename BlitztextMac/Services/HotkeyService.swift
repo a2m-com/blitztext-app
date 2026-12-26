@@ -78,7 +78,7 @@ final class HotkeyService {
     // MARK: - Tastatur (Modifier)
 
     private func handleFlags(_ event: NSEvent) {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let flags = event.modifierFlags.relevantForHotkeys
 
         // Passt eine reine Modifier-Kombination exakt?
         if let match = bindings.first(where: { $0.value.matchesModifierOnly(flags: flags) }) {
@@ -102,7 +102,7 @@ final class HotkeyService {
             return
         }
         guard activeType == nil else { return } // kein Auto-Repeat erneut auslösen
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let flags = event.modifierFlags.relevantForHotkeys
         if let match = bindings.first(where: { $0.value.matchesKey(keyCode: event.keyCode, flags: flags) }) {
             activeKeyCode = event.keyCode
             beginTrigger(match.key, source: .key)

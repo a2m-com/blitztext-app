@@ -1,5 +1,12 @@
 import AppKit
 
+extension NSEvent.ModifierFlags {
+    /// Ohne Feststelltaste: Ist sie an, sollen die Kürzel trotzdem auslösen.
+    var relevantForHotkeys: NSEvent.ModifierFlags {
+        intersection(.deviceIndependentFlagsMask).subtracting(.capsLock)
+    }
+}
+
 /// Ein frei belegbares Tastenkürzel für einen Workflow. Entweder eine
 /// Tastatur-Kombination (Modifier wie fn/Ctrl/Option/Shift/Cmd, optional plus
 /// eine einzelne Taste) oder eine Maus-Zusatztaste (ab der dritten Taste).
@@ -24,7 +31,7 @@ struct HotkeyBinding: Codable, Equatable {
     static func keyboard(_ flags: NSEvent.ModifierFlags, keyCode: UInt16? = nil) -> HotkeyBinding {
         HotkeyBinding(
             kind: .keyboard,
-            modifierFlags: flags.intersection(.deviceIndependentFlagsMask).rawValue,
+            modifierFlags: flags.relevantForHotkeys.rawValue,
             keyCode: keyCode,
             mouseButton: nil
         )
@@ -37,7 +44,7 @@ struct HotkeyBinding: Codable, Equatable {
     // MARK: - Abgeleitete Werte
 
     var flags: NSEvent.ModifierFlags {
-        NSEvent.ModifierFlags(rawValue: modifierFlags).intersection(.deviceIndependentFlagsMask)
+        NSEvent.ModifierFlags(rawValue: modifierFlags).relevantForHotkeys
     }
 
     /// Kann nie auslösen (keine Modifier, keine Taste, keine Maustaste).
@@ -91,7 +98,6 @@ struct HotkeyBinding: Codable, Equatable {
             if f.contains(.option) { parts.append("Option") }
             if f.contains(.shift) { parts.append("Shift") }
             if f.contains(.command) { parts.append("Cmd") }
-            if f.contains(.capsLock) { parts.append("CapsLock") }
             if let keyCode { parts.append(Self.keyName(for: keyCode)) }
             return parts.isEmpty ? "—" : parts.joined(separator: " + ")
         }

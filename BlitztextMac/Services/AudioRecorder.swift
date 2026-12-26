@@ -39,7 +39,13 @@ final class AudioRecorder: NSObject, AVAudioRecorderDelegate {
             audioRecorder = try AVAudioRecorder(url: fileURL, settings: settings)
             audioRecorder?.delegate = self
             audioRecorder?.isMeteringEnabled = true
-            audioRecorder?.record()
+            guard audioRecorder?.record() == true else {
+                audioRecorder = nil
+                currentFileURL = nil
+                try? FileManager.default.removeItem(at: fileURL)
+                errorMessage = "Das Mikrofon konnte nicht gestartet werden. Bitte Mikrofon und Freigabe prüfen."
+                return
+            }
             isRecording = true
             startMetering()
             // Hintergrundmusik stummschalten, sobald die Aufnahme tatsächlich läuft

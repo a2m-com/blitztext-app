@@ -1082,11 +1082,11 @@ private final class HotkeyCapture: ObservableObject {
                 finish(nil)
                 return
             }
-            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            let flags = event.modifierFlags.relevantForHotkeys
             finish(.keyboard(flags, keyCode: event.keyCode))
 
         case .flagsChanged:
-            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            let flags = event.modifierFlags.relevantForHotkeys
             if flags.isEmpty {
                 // Alle Modifier losgelassen -> als reine Modifier-Kombination übernehmen.
                 if !pendingFlags.isEmpty {

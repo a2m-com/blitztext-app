@@ -10,6 +10,7 @@ final class DampfAblassenWorkflow: Workflow {
         didSet { onPhaseChange?(phase) }
     }
     var onOutput: WorkflowOutputHandler?
+    var onFallbackText: WorkflowOutputHandler?
     var onPhaseChange: WorkflowPhaseChangeHandler?
 
     private let recorder = AudioRecorder()
@@ -81,6 +82,7 @@ final class DampfAblassenWorkflow: Workflow {
                 try? FileManager.default.removeItem(at: url)
             }
 
+            var spokenText: String?
             do {
                 // Phase 1: Whisper transcription
                 let rawText = try await TranscriptionService.transcribe(
@@ -95,6 +97,7 @@ final class DampfAblassenWorkflow: Workflow {
                 }
 
                 if Task.isCancelled { return }
+                spokenText = cleanedRawText
 
                 // Phase 2: GPT dampf ablassen
                 phase = .running("Wird umformuliert ...")
@@ -111,6 +114,11 @@ final class DampfAblassenWorkflow: Workflow {
                 phase = .done(cleanedAnswer)
                 onOutput?(cleanedAnswer)
             } catch {
+                if let spokenText, !Task.isCancelled {
+                    onFallbackText?(spokenText)
+                    phase = .error("\(error.localizedDescription) Der gesprochene Text liegt in der Zwischenablage.")
+                    return
+                }
                 phase = .error(error.localizedDescription)
             }
         }

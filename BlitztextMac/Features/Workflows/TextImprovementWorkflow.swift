@@ -10,6 +10,7 @@ final class TextImprovementWorkflow: Workflow {
         didSet { onPhaseChange?(phase) }
     }
     var onOutput: WorkflowOutputHandler?
+    var onFallbackText: WorkflowOutputHandler?
     var onPhaseChange: WorkflowPhaseChangeHandler?
 
     private let recorder = AudioRecorder()
@@ -79,6 +80,7 @@ final class TextImprovementWorkflow: Workflow {
                 try? FileManager.default.removeItem(at: url)
             }
 
+            var spokenText: String?
             do {
                 // Phase 1: Whisper transcription
                 let rawText = try await TranscriptionService.transcribe(
@@ -93,6 +95,7 @@ final class TextImprovementWorkflow: Workflow {
                 }
 
                 if Task.isCancelled { return }
+                spokenText = cleanedRawText
 
                 // Phase 2: GPT improvement
                 phase = .running("Text wird verbessert ...")
@@ -106,6 +109,11 @@ final class TextImprovementWorkflow: Workflow {
                 phase = .done(cleanedImproved)
                 onOutput?(cleanedImproved)
             } catch {
+                if let spokenText, !Task.isCancelled {
+                    onFallbackText?(spokenText)
+                    phase = .error("\(error.localizedDescription) Der gesprochene Text liegt in der Zwischenablage.")
+                    return
+                }
                 phase = .error(error.localizedDescription)
             }
         }

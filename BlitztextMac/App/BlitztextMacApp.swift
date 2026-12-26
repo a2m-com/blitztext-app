@@ -113,7 +113,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     private func handleHotkeyCancel() {
-        appState.activeWorkflow?.stop()
+        // Nur während der Aufnahme. Sonst würde Escape in irgendeiner App
+        // ein Diktat verwerfen, das gerade verarbeitet wird.
+        guard let active = appState.activeWorkflow, active.isRecording else { return }
+        active.stop()
     }
 
     @objc private func togglePopover() {

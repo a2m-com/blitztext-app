@@ -52,6 +52,13 @@ enum AppSupportPaths {
             .appendingPathComponent("\(bundleIdentifier).savedState", isDirectory: true)
     }
 
+    /// Schreibt in einem Zug, damit ein Absturz keine halbe Datei hinterlässt,
+    /// und macht die Datei nur für den eigenen Benutzer lesbar.
+    static func writePrivately(_ data: Data, to url: URL) {
+        guard (try? data.write(to: url, options: .atomic)) != nil else { return }
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+
     static func ensureAppSupportDirectoryExists() throws {
         try FileManager.default.createDirectory(
             at: appSupportDirectoryURL,

@@ -18,7 +18,8 @@ final class SystemAudioMuteService {
 
     /// Merkt sich, ob WIR stummgeschaltet haben. Nur dann wird wiederhergestellt,
     /// damit eine vom Nutzer selbst gewollte Stummschaltung nicht aufgehoben wird.
-    private var didMute = false
+    /// Das Gerät wird gemerkt, weil es während der Aufnahme wechseln kann (Kopfhörer).
+    private var mutedDeviceID: AudioDeviceID?
 
     private init() {
         // Sicherheitsnetz: Beim Beenden der App Ton in jedem Fall wiederherstellen,
@@ -34,7 +35,7 @@ final class SystemAudioMuteService {
 
     /// Schaltet die Systemausgabe stumm – nur wenn aktiviert und nicht bereits stumm.
     func muteOutput() {
-        guard isEnabled, !didMute else { return }
+        guard isEnabled, mutedDeviceID == nil else { return }
         guard let deviceID = defaultOutputDevice(), isMuteSettable(deviceID) else { return }
 
         // Vorherigen Zustand merken: ist schon stumm? Dann nichts tun.
@@ -42,15 +43,14 @@ final class SystemAudioMuteService {
         if currentlyMuted { return }
 
         if writeMute(deviceID, mute: true) {
-            didMute = true
+            mutedDeviceID = deviceID
         }
     }
 
     /// Stellt die Systemausgabe wieder her – nur wenn WIR vorher stummgeschaltet haben.
     func restoreOutput() {
-        guard didMute else { return }
-        didMute = false
-        guard let deviceID = defaultOutputDevice() else { return }
+        guard let deviceID = mutedDeviceID else { return }
+        mutedDeviceID = nil
         _ = writeMute(deviceID, mute: false)
     }
 

@@ -10,6 +10,7 @@ final class EmojiTextWorkflow: Workflow {
         didSet { onPhaseChange?(phase) }
     }
     var onOutput: WorkflowOutputHandler?
+    var onFallbackText: WorkflowOutputHandler?
     var onPhaseChange: WorkflowPhaseChangeHandler?
 
     private let recorder = AudioRecorder()
@@ -81,6 +82,7 @@ final class EmojiTextWorkflow: Workflow {
                 try? FileManager.default.removeItem(at: url)
             }
 
+            var spokenText: String?
             do {
                 // Phase 1: Whisper transcription
                 let rawText = try await TranscriptionService.transcribe(
@@ -95,6 +97,7 @@ final class EmojiTextWorkflow: Workflow {
                 }
 
                 if Task.isCancelled { return }
+                spokenText = cleanedRawText
 
                 // Phase 2: Add emojis
                 phase = .running("Emojis werden eingef\u{00FC}gt ...")
@@ -111,6 +114,11 @@ final class EmojiTextWorkflow: Workflow {
                 phase = .done(cleanedResult)
                 onOutput?(cleanedResult)
             } catch {
+                if let spokenText, !Task.isCancelled {
+                    onFallbackText?(spokenText)
+                    phase = .error("\(error.localizedDescription) Der gesprochene Text liegt in der Zwischenablage.")
+                    return
+                }
                 phase = .error(error.localizedDescription)
             }
         }

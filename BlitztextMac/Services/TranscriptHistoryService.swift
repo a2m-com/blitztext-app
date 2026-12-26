@@ -66,7 +66,7 @@ final class TranscriptHistoryService {
     private func save() {
         try? AppSupportPaths.ensureAppSupportDirectoryExists()
         if let data = try? JSONEncoder().encode(entries) {
-            try? data.write(to: fileURL)
+            AppSupportPaths.writePrivately(data, to: fileURL)
         }
     }
 }

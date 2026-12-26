@@ -17,6 +17,7 @@ final class TranscriptionWorkflow: Workflow {
         didSet { onPhaseChange?(phase) }
     }
     var onOutput: WorkflowOutputHandler?
+    var onFallbackText: WorkflowOutputHandler?
     var onPhaseChange: WorkflowPhaseChangeHandler?
 
     private let recorder = AudioRecorder()

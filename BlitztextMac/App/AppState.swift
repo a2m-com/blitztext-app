@@ -189,7 +189,10 @@ final class AppState {
             return
         }
 
-        activeWorkflow?.stop()
+        // Ein Diktat, das noch verarbeitet wird, läuft im Hintergrund zu Ende.
+        if let current = activeWorkflow, !Self.isProcessing(current) {
+            current.stop()
+        }
         menuBarStatusResetTask?.cancel()
         workflowCleanupTask?.cancel()
         activeLaunchSource = source
@@ -412,7 +415,7 @@ final class AppState {
             emojiText: emojiTextSettings
         )
         if let data = try? JSONEncoder().encode(container) {
-            try? data.write(to: Self.settingsURL)
+            AppSupportPaths.writePrivately(data, to: Self.settingsURL)
         }
     }
 
@@ -438,7 +441,14 @@ final class AppState {
 
     private static func loadContainer() -> SettingsContainer? {
         guard let data = try? Data(contentsOf: settingsURL) else { return nil }
-        return try? JSONDecoder().decode(SettingsContainer.self, from: data)
+        if let container = try? JSONDecoder().decode(SettingsContainer.self, from: data) {
+            return container
+        }
+        // Unlesbare Einstellungen aufheben statt sie beim nächsten Speichern zu überschreiben.
+        let backupURL = settingsURL.appendingPathExtension("defekt")
+        try? FileManager.default.removeItem(at: backupURL)
+        try? FileManager.default.copyItem(at: settingsURL, to: backupURL)
+        return nil
     }
 
     func refreshAccessibilityPermission() {
@@ -481,6 +491,34 @@ final class AppState {
         }
     }
 
+    private static func isProcessing(_ workflow: any Workflow) -> Bool {
+        guard case .running = workflow.phase else { return false }
+        return !workflow.isRecording
+    }
+
+    /// Ein neueres Diktat läuft schon: nur einfügen, wenn die Ziel-App noch vorn ist,
+    /// sonst Zwischenablage und Verlauf. So springt kein Fenster nach vorn.
+    private func handleBackgroundOutput(_ text: String, target: PasteTarget?) {
+        if appSettings.historyEnabled {
+            history.add(text)
+        }
+        writeSensitiveTextToPasteboard(text)
+        guard let target, !isPopoverShown,
+              AccessibilityPermissionService.currentStatus(),
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier else {
+            return
+        }
+        performPaste()
+    }
+
+    /// Das Umformulieren ist gescheitert: Der gesprochene Wortlaut bleibt erhalten.
+    private func handleFallbackText(_ text: String) {
+        if appSettings.historyEnabled {
+            history.add(text)
+        }
+        writeSensitiveTextToPasteboard(text)
+    }
+
     private func handleWorkflowOutput(_ text: String) {
         // Zuerst sichern (Sicherheitsnetz), dann einfügen. Das Speichern ist eine
         // winzige, lokale Operation und verzögert das Einfügen nicht spürbar.
@@ -495,11 +533,20 @@ final class AppState {
     }
 
     private func configureWorkflowHandlers<T: Workflow>(_ workflow: T) {
-        workflow.onOutput = { [weak self] text in
-            self?.handleWorkflowOutput(text)
+        let target = activePasteTarget
+        workflow.onOutput = { [weak self, weak workflow] text in
+            guard let self else { return }
+            if let workflow, self.activeWorkflow === workflow {
+                self.handleWorkflowOutput(text)
+            } else {
+                self.handleBackgroundOutput(text, target: target)
+            }
+        }
+        workflow.onFallbackText = { [weak self] text in
+            self?.handleFallbackText(text)
         }
         workflow.onPhaseChange = { [weak self, weak workflow] phase in
-            guard let self, let workflow else { return }
+            guard let self, let workflow, self.activeWorkflow === workflow else { return }
             self.handleWorkflowPhaseChange(phase, workflow: workflow)
         }
     }

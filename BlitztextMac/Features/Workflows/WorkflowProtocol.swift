@@ -107,6 +107,8 @@ protocol Workflow: AnyObject, Observable {
     var phase: WorkflowPhase { get set }
     var isRecording: Bool { get }
     var onOutput: WorkflowOutputHandler? { get set }
+    /// Wortlaut des Diktats, wenn nur das Umformulieren gescheitert ist.
+    var onFallbackText: WorkflowOutputHandler? { get set }
     var onPhaseChange: WorkflowPhaseChangeHandler? { get set }
 
     func start()
