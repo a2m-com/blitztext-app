@@ -7,6 +7,8 @@ namespace Blitztext.Windows;
 internal interface IRecorder : IDisposable
 {
     float Level { get; }
+    /// <summary>Name des Geräts, das wirklich aufnimmt.</summary>
+    string Device { get; }
     void Start(string microphone);
     Task<byte[]> StopAsync();
 }
@@ -19,18 +21,32 @@ internal sealed class MicRecorder : IRecorder
     private WaveInEvent? _wave;
 
     public float Level { get; private set; }
+    public string Device { get; private set; } = "Mikrofon";
 
     public static List<string> Devices() =>
         Enumerable.Range(0, WaveInEvent.DeviceCount).Select(i => WaveInEvent.GetCapabilities(i).ProductName).ToList();
+
+    private static string StandardName()
+    {
+        try
+        {
+            using var enumerator = new MMDeviceEnumerator();
+            using var device = enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console);
+            return device.FriendlyName;
+        }
+        catch (Exception) { return ""; }
+    }
 
     public void Start(string microphone)
     {
         var devices = Devices();
         if (devices.Count == 0) throw new InvalidOperationException("Es ist kein Mikrofon angeschlossen.");
-        // -1 ist das Standardgerät, auch wenn das gewählte Mikrofon gerade fehlt.
+        var standard = StandardName();
+        var number = Microphones.Choose(devices, microphone, standard);
+        Device = number >= 0 ? devices[number] : standard.Length > 0 ? standard : "Standard-Mikrofon";
         _wave = new WaveInEvent
         {
-            DeviceNumber = devices.IndexOf(microphone),
+            DeviceNumber = number,
             WaveFormat = new WaveFormat(16000, 16, 1),
             BufferMilliseconds = 50,
         };

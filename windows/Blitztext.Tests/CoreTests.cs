@@ -174,4 +174,34 @@ public class StoreTests
         Assert.True(Quality.IsLikelyArtifact("Vielen Dank fürs Zuschauen und bis bald", TimeSpan.FromSeconds(0.4)));
         Assert.False(Quality.IsLikelyArtifact("Ja", TimeSpan.FromSeconds(0.4)));
     }
+
+    [Fact]
+    public void VirtuellesStandardmikrofonWeichtEinemEchten()
+    {
+        const string oculus = "Headset Microphone (Oculus Virtual Audio Device)";
+        string[] devices = ["Headset Microphone (Oculus Virt", "Mikrofon (Steam Streaming Micro", "Kopfhörer (AirPods von Dieter H"];
+        Assert.Equal(2, Microphones.Choose(devices, "", oculus));
+        Assert.Equal(0, Microphones.Choose(devices, devices[0], oculus));      // ausdrücklich gewählt
+        Assert.Equal(2, Microphones.Choose(devices, "Abgezogen", oculus));
+        Assert.Equal(-1, Microphones.Choose(devices, "", "Mikrofon (Realtek(R) Audio)"));
+        Assert.Equal(-1, Microphones.Choose(devices[..2], "", oculus));        // kein echtes da
+    }
+
+    [Fact]
+    public void StilleWirdErkannt()
+    {
+        Assert.True(Wav.IsSilent(new byte[3200]));
+        var pcm = new byte[3200];
+        BitConverter.GetBytes((short)-300).CopyTo(pcm, 1000);
+        Assert.False(Wav.IsSilent(pcm));
+        BitConverter.GetBytes(short.MinValue).CopyTo(pcm, 1000);
+        Assert.False(Wav.IsSilent(pcm));
+    }
+
+    [Fact]
+    public void SondertastenSindErlaubtSchreibtastenNicht()
+    {
+        Assert.True(new Hotkey(Mods.None, 0xB3).IsValid);
+        Assert.False(new Hotkey(Mods.None, 0x41).IsValid);
+    }
 }

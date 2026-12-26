@@ -99,6 +99,26 @@ internal sealed class AppServices : ApplicationContext
         catch (Exception) { return []; }
     }
 
+    /// <summary>Hört drei Sekunden zu, ohne etwas an OpenAI zu schicken.</summary>
+    public async Task<(bool Ok, string Text)> TestMicrophoneAsync()
+    {
+        if (Dictation.IsRecording) return (false, "Es läuft gerade eine Aufnahme.");
+        using var recorder = new MicRecorder();
+        var microphone = Settings.Microphone;
+        try
+        {
+            await Task.Run(() => recorder.Start(microphone));
+            var loudest = 0f;
+            for (var i = 0; i < 60; i++) { await Task.Delay(50); loudest = Math.Max(loudest, recorder.Level); }
+            var pcm = await recorder.StopAsync();
+            if (pcm.Length == 0 || Wav.IsSilent(pcm)) return (false, $"„{recorder.Device}“ liefert keinen Ton. Bitte ein anderes wählen.");
+            return loudest < 0.3f
+                ? (false, $"„{recorder.Device}“ ist sehr leise. Näher herangehen oder lauter stellen.")
+                : (true, $"„{recorder.Device}“ funktioniert.");
+        }
+        catch (Exception e) { return (false, "Mikrofon nicht verfügbar: " + e.Message); }
+    }
+
     public void CaptureHotkey(Action<Hotkey?> done) => _hooks.Capture(done);
 
     /// <summary>Wirkt sofort, geschrieben wird kurz danach (sonst bei jedem Buchstaben).</summary>

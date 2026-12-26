@@ -12,9 +12,11 @@ internal static class SelfTest
 {
     private sealed class FakeRecorder : IRecorder
     {
+        public static bool Silent;
         public float Level => 0.6f;
+        public string Device => "Testmikrofon";
         public void Start(string microphone) { }
-        public Task<byte[]> StopAsync() => Task.FromResult(new byte[Wav.BytesPerSecond * 2]);
+        public Task<byte[]> StopAsync() => Task.FromResult(Enumerable.Repeat((byte)(Silent ? 0 : 8), Wav.BytesPerSecond * 2).ToArray());
         public void Dispose() { }
     }
 
@@ -129,6 +131,14 @@ internal static class SelfTest
                 app.Dictation.RetryFailed();
                 await Task.Delay(500);
                 Check("Nochmal senden klappt", Clipboard.GetText() == "Doch noch angekommen" && !app.Dictation.HasFailedRecording);
+
+                FakeRecorder.Silent = true;
+                var before = app.History.Count;
+                await Tap();
+                await Task.Delay(500);
+                Check("Stummes Mikrofon wird gemeldet statt gesendet", app.History.Count == before && !app.Dictation.HasFailedRecording);
+                Shot(app.Pill, output, "anzeige-stumm");
+                FakeRecorder.Silent = false;
                 form.Close();
 
                 app.Update(x => x.Tone = Tone.Casual);
@@ -152,6 +162,7 @@ internal static class SelfTest
                     Shot(window, output, "fenster-" + (i + 1));
                 }
                 window.Close();
+                log.WriteLine("INFO    Mikrofontest: " + (await app.TestMicrophoneAsync()).Text);
 
                 var muter = new OutputMuter();
                 muter.Mute();

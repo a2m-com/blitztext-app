@@ -81,6 +81,17 @@ public static class Quality
 
 public static class Wav
 {
+    // Selbst in einem ruhigen Raum rauscht ein echtes Mikrofon stärker.
+    private const int SilencePeak = 24;
+
+    /// <summary>Das Gerät hat praktisch nichts geliefert.</summary>
+    public static bool IsSilent(byte[] pcm)
+    {
+        for (var i = 0; i + 1 < pcm.Length; i += 2)
+            if (Math.Abs((int)BitConverter.ToInt16(pcm, i)) > SilencePeak) return false;
+        return true;
+    }
+
     public const int BytesPerSecond = 16000 * 2;
 
     public static TimeSpan Duration(byte[] pcm) => TimeSpan.FromSeconds(pcm.Length / (double)BytesPerSecond);

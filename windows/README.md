@@ -4,7 +4,7 @@ Taste halten, sprechen, loslassen: Der Text steht dort, wo der Cursor ist. Windo
 
 ## Installieren
 
-1. `Blitztext-Setup-1.0.0.exe` starten. Administratorrechte sind nicht nötig.
+1. `Blitztext-Setup-1.0.1.exe` starten. Administratorrechte sind nicht nötig.
 2. Windows warnt eventuell („Der Computer wurde durch Windows geschützt“), weil das Setup nicht signiert ist: **Weitere Informationen > Trotzdem ausführen**.
 3. Beim ersten Start den OpenAI API-Key einfügen und auf **Prüfen und speichern** klicken.
 
@@ -21,6 +21,11 @@ Den vorhandenen Key vom Mac weiterverwenden: **Schlüsselbundverwaltung** öffne
 | Esc | laufende Aufnahme verwerfen |
 
 Alle Belegungen lassen sich unter **Einstellungen > Tasten** ändern, auch auf Maustasten.
+
+## Wenn nichts passiert
+
+- **Keine Anzeige bei F8:** Die F-Tasten sind auf manchen Tastaturen (z. B. Surface) mit Sonderfunktionen belegt. Fn dazu drücken oder unter **Tasten** eine andere Taste wählen.
+- **Kein Ton:** Unter **Allgemein > Mikrofon** auf **Testen** klicken. Virtuelle Mikrofone (Oculus, Steam) liefern nur Stille.
 
 ## Gut zu wissen
 

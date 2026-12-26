@@ -1,6 +1,6 @@
 ; Installiert nur für den angemeldeten Benutzer, ohne Administratorrechte.
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "1.0.1"
 #endif
 
 [Setup]

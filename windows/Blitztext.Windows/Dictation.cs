@@ -90,6 +90,11 @@ internal sealed class Dictation(
 
         if (discard) { Show(PillState.Hidden, ""); return; }
         if (Wav.Duration(pcm) < Quality.MinimumDuration) { Show(PillState.Error, "Zu kurz. Taste beim Sprechen gedrückt halten."); return; }
+        if (Wav.IsSilent(pcm))
+        {
+            Show(PillState.Error, $"„{session.Recorder.Device}“ liefert keinen Ton. Bitte in den Einstellungen ein anderes Mikrofon wählen.");
+            return;
+        }
         Enqueue(new Job(session.Mode, session.Target, pcm));
     }
 

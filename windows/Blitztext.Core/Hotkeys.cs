@@ -14,6 +14,8 @@ public sealed record Hotkey(Mods Mods, int Key, int MouseButton = 0)
         [0x22] = "Bild ab", [0x23] = "Ende", [0x24] = "Pos1", [0x25] = "Links", [0x26] = "Hoch",
         [0x27] = "Rechts", [0x28] = "Runter", [0x2C] = "Druck", [0x2D] = "Einfg", [0x2E] = "Entf",
         [0x5D] = "Menütaste", [0x91] = "Rollen", [0x08] = "Rücktaste", [0x09] = "Tab", [0x0D] = "Enter",
+        [0xAD] = "Ton aus", [0xAE] = "Leiser", [0xAF] = "Lauter", [0xB0] = "Nächster Titel",
+        [0xB1] = "Voriger Titel", [0xB2] = "Stopp", [0xB3] = "Wiedergabe/Pause",
     };
 
     [JsonIgnore]
@@ -25,7 +27,7 @@ public sealed record Hotkey(Mods Mods, int Key, int MouseButton = 0)
         MouseButton == 0 && (Mods & (Mods.Ctrl | Mods.Alt | Mods.Win)) == 0 && !IsFreeKey(Key);
 
     private static bool IsFreeKey(int vk) =>
-        vk is >= 0x70 and <= 0x87 or 0x13 or 0x91 or 0x5D or 0x2D;
+        vk is >= 0x70 and <= 0x87 or 0x13 or 0x91 or 0x5D or 0x2D or (>= 0xA6 and <= 0xB7); // zuletzt: Sondertasten
 
     public static bool IsModifier(int vk) => ModOf(vk) != Mods.None;
 

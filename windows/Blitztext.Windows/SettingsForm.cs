@@ -54,12 +54,35 @@ internal sealed class SettingsForm : Form
         Row(table, "OpenAI API-Key", Flow(_key, save), _keyStatus);
 
         var mics = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 330 };
-        mics.Items.Add("Standard-Mikrofon von Windows");
-        foreach (var name in _app.Microphones()) mics.Items.Add(name);
-        if (s.Microphone.Length > 0 && !mics.Items.Contains(s.Microphone)) mics.Items.Add(s.Microphone);
-        mics.SelectedItem = s.Microphone.Length > 0 ? s.Microphone : mics.Items[0];
-        mics.SelectedIndexChanged += (_, _) => Change(x => x.Microphone = mics.SelectedIndex == 0 ? "" : (string)mics.SelectedItem!);
-        Row(table, "Mikrofon", mics);
+        var filling = false;
+        void FillMicrophones()
+        {
+            filling = true;
+            var wanted = _app.Settings.Microphone;
+            mics.Items.Clear();
+            mics.Items.Add("Standard-Mikrofon von Windows");
+            foreach (var name in _app.Microphones()) mics.Items.Add(name);
+            if (wanted.Length > 0 && !mics.Items.Contains(wanted)) mics.Items.Add(wanted);
+            mics.SelectedItem = wanted.Length > 0 ? wanted : mics.Items[0];
+            filling = false;
+        }
+        FillMicrophones();
+        mics.DropDown += (_, _) => FillMicrophones(); // gerade angestecktes Mikrofon zeigen
+        mics.SelectedIndexChanged += (_, _) => { if (!filling) Change(x => x.Microphone = mics.SelectedIndex == 0 ? "" : (string)mics.SelectedItem!); };
+        var micStatus = Hint("");
+        var test = new Button { Text = "Testen", AutoSize = true };
+        test.Click += async (_, _) =>
+        {
+            test.Enabled = false;
+            micStatus.ForeColor = SystemColors.GrayText;
+            micStatus.Text = "Bitte drei Sekunden sprechen …";
+            var (ok, text) = await _app.TestMicrophoneAsync();
+            if (IsDisposed) return;
+            micStatus.ForeColor = ok ? Color.SeaGreen : Color.Firebrick;
+            micStatus.Text = text;
+            test.Enabled = true;
+        };
+        Row(table, "Mikrofon", Flow(mics, test), micStatus);
 
         (string Code, string Name)[] languages = [("de", "Deutsch"), ("en", "Englisch"), ("", "Automatisch erkennen")];
         Row(table, "Sprache", Choice(languages.Select(l => l.Name), Array.FindIndex(languages, l => l.Code == s.Language),
@@ -103,6 +126,7 @@ internal sealed class SettingsForm : Form
             Row(table, ModeInfo.Name(mode), button, note);
         }
         Row(table, "", Hint("Klicke auf eine Belegung und drücke die neue Taste. Mittlere Maustaste und Seitentasten gehen auch, Esc bricht ab.\n\n" +
+                            "Passiert bei F8 nichts, sind die F-Tasten deiner Tastatur anders belegt: Fn dazu drücken oder hier eine andere Taste wählen.\n\n" +
                             "In Programmen, die als Administrator laufen, reagiert Blitztext nicht. Das lässt Windows nicht zu."));
         Fill(table);
         return page;
