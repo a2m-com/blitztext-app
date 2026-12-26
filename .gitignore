@@ -30,3 +30,10 @@ Secrets.swift
 
 # Tooling
 node_modules/
+
+# Windows
+windows/**/bin/
+windows/**/obj/
+windows/publish/
+windows/ausgabe/
+windows/pruefung/

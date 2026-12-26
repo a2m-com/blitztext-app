@@ -1,0 +1,177 @@
+using System.Net;
+using Blitztext.Core;
+using Xunit;
+
+public class HotkeyTests
+{
+    private const int F8 = 0x77, Esc = 0x1B, A = 0x41;
+    private readonly HotkeyMatcher _m = new();
+
+    [Fact]
+    public void Halten_und_Loslassen()
+    {
+        Assert.Equal(new(HotkeySignal.Down, Mode.Dictation, true), _m.Key(F8, true, Mods.None));
+        // Tastenwiederholung löst nicht erneut aus, bleibt aber verschluckt.
+        Assert.Equal(new(HotkeySignal.None, default, true), _m.Key(F8, true, Mods.None));
+        Assert.Equal(new(HotkeySignal.Up, Mode.Dictation, true), _m.Key(F8, false, Mods.None));
+        Assert.Equal(HotkeySignal.Down, _m.Key(F8, true, Mods.None).Signal);
+    }
+
+    [Fact]
+    public void Zusatztaste_waehlt_anderen_Modus_und_darf_zuerst_losgelassen_werden()
+    {
+        Assert.Equal(Mode.Calm, _m.Key(F8, true, Mods.Ctrl).Mode);
+        Assert.Equal(new(HotkeySignal.Up, Mode.Calm, true), _m.Key(F8, false, Mods.None));
+    }
+
+    [Fact]
+    public void Fremde_Kombination_bleibt_unberuehrt()
+    {
+        Assert.Equal(default, _m.Key(F8, true, Mods.Alt));
+        Assert.Equal(default, _m.Key(F8, false, Mods.Alt));
+        Assert.Equal(default, _m.Key(A, true, Mods.None));
+    }
+
+    [Fact]
+    public void Esc_nur_waehrend_der_Aufnahme()
+    {
+        Assert.False(_m.Key(Esc, true, Mods.None).Swallow);
+        _m.Key(Esc, false, Mods.None);
+        _m.Key(F8, true, Mods.None);
+        _m.CancelArmed = true;
+        Assert.Equal(HotkeySignal.Cancel, _m.Key(Esc, true, Mods.None).Signal);
+        _m.CancelArmed = false;
+        Assert.True(_m.Key(Esc, false, Mods.None).Swallow);
+        // F8 wird nach dem Abbruch losgelassen: kein zweites Signal, aber verschluckt.
+        Assert.Equal(new(HotkeySignal.None, default, true), _m.Key(F8, false, Mods.None));
+    }
+
+    [Fact]
+    public void Maustaste()
+    {
+        _m.Bindings = new Dictionary<Mode, Hotkey> { [Mode.Improve] = new(Mods.None, 0, 4) };
+        Assert.Equal(new(HotkeySignal.Down, Mode.Improve, true), _m.Mouse(4, true));
+        Assert.Equal(new(HotkeySignal.Up, Mode.Improve, true), _m.Mouse(4, false));
+        Assert.Equal(default, _m.Mouse(3, true));
+    }
+
+    [Fact]
+    public void Schreibtasten_brauchen_Zusatztaste()
+    {
+        Assert.False(new Hotkey(Mods.None, A).IsValid);
+        Assert.False(new Hotkey(Mods.Shift, A).IsValid);
+        Assert.True(new Hotkey(Mods.Ctrl, A).IsValid);
+        Assert.False(new Hotkey(Mods.Ctrl, 0xA2).IsValid);
+        Assert.All(ModeInfo.All, m => Assert.True(Hotkey.Default(m).IsValid));
+        Assert.Equal("Strg + F8", Hotkey.Default(Mode.Calm).ToString());
+    }
+}
+
+public class ClientTests
+{
+    private sealed class Fake(params (int Status, string Body)[] script) : HttpMessageHandler
+    {
+        private readonly Queue<(int, string)> _script = new(script);
+        public List<string> Requests { get; } = [];
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Requests.Add(request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct));
+            var (status, body) = _script.Dequeue();
+            if (status == 0) throw new HttpRequestException("weg");
+            return new((HttpStatusCode)status) { Content = new StringContent(body) };
+        }
+    }
+
+    private static OpenAIClient Client(Fake fake) => new(fake, [TimeSpan.Zero, TimeSpan.Zero]);
+
+    [Fact]
+    public async Task Diktat_mit_aktuellem_Modell()
+    {
+        var fake = new Fake((200, """{"text":" Hallo Welt "}"""));
+        Assert.Equal("Hallo Welt", await Client(fake).TranscribeAsync("k", [1, 2], "de", ["Wohnberger", "<x>"]));
+        Assert.Contains("gpt-transcribe", fake.Requests[0]);
+        Assert.Contains("name=\"languages[]\"", fake.Requests[0]);
+        Assert.Contains("name=\"keywords[]\"", fake.Requests[0]);
+        Assert.Contains("filename=\"audio.wav\"", fake.Requests[0]);
+        Assert.DoesNotContain("<x>", fake.Requests[0]);
+    }
+
+    [Fact]
+    public async Task Rueckfall_auf_altes_Modell()
+    {
+        var fake = new Fake((400, "{}"), (404, "{}"), (200, """{"text":"alt"}"""));
+        Assert.Equal("alt", await Client(fake).TranscribeAsync("k", [1], "de", ["Begriff"]));
+        Assert.DoesNotContain("keywords", fake.Requests[1]);
+        Assert.Contains("whisper-1", fake.Requests[2]);
+    }
+
+    [Fact]
+    public async Task Netzaussetzer_wird_ueberbrueckt()
+    {
+        var fake = new Fake((0, ""), (503, ""), (200, """{"text":"da"}"""));
+        Assert.Equal("da", await Client(fake).TranscribeAsync("k", [1], "de", []));
+    }
+
+    [Fact]
+    public async Task Verstaendliche_Fehler()
+    {
+        var quota = await Assert.ThrowsAsync<OpenAIException>(() =>
+            Client(new((429, """{"error":{"code":"insufficient_quota"}}"""))).TranscribeAsync("k", [1], "de", []));
+        Assert.Contains("Guthaben", quota.Message);
+        var key = await Assert.ThrowsAsync<OpenAIException>(() => Client(new((401, "{}"))).CheckKeyAsync("k"));
+        Assert.Contains("API-Key", key.Message);
+        await Assert.ThrowsAsync<OpenAIException>(() => Client(new((0, ""), (0, ""), (0, ""))).CheckKeyAsync("k"));
+    }
+
+    [Fact]
+    public async Task Umformulieren()
+    {
+        const string ok = """{"choices":[{"message":{"content":" Fein "}}]}""";
+        var fake = new Fake((200, ok));
+        Assert.Equal("Fein", await Client(fake).RewriteAsync("k", "s", "t"));
+        Assert.Contains("\"reasoning_effort\":\"none\"", fake.Requests[0]);
+        Assert.DoesNotContain("temperature", fake.Requests[0]);
+
+        fake = new Fake((404, "{}"), (200, ok));
+        Assert.Equal("Fein", await Client(fake).RewriteAsync("k", "s", "t"));
+        Assert.DoesNotContain("reasoning_effort", fake.Requests[1]);
+    }
+}
+
+public class StoreTests
+{
+    [Fact]
+    public void Einstellungen_ueberleben_Speichern_und_defekte_Datei()
+    {
+        var path = Path.Combine(Directory.CreateTempSubdirectory().FullName, "settings.json");
+        var settings = new AppSettings { Tone = Tone.Formal, CustomTerms = ["Upina"] };
+        settings.Hotkeys[Mode.Emoji] = new(Mods.None, 0, 5);
+        JsonStore.WriteAtomic(path, JsonStore.Serialize(settings));
+        var loaded = JsonStore.Load<AppSettings>(path);
+        Assert.Equal(Tone.Formal, loaded.Tone);
+        Assert.Equal(new Hotkey(Mods.None, 0, 5), loaded.HotkeyFor(Mode.Emoji));
+        Assert.Equal(Hotkey.Default(Mode.Calm), loaded.HotkeyFor(Mode.Calm));
+
+        File.WriteAllText(path, "{kaputt");
+        Assert.Equal("de", JsonStore.Load<AppSettings>(path).Language);
+        Assert.True(File.Exists(path + ".defekt"));
+    }
+
+    [Fact]
+    public void Verlauf_ist_begrenzt()
+    {
+        var list = new List<HistoryEntry>();
+        for (var i = 0; i < 130; i++) History.Add(list, new(DateTime.Now, Mode.Dictation, $"t{i}"));
+        History.Add(list, new(DateTime.Now, Mode.Dictation, "  "));
+        Assert.Equal(100, list.Count);
+        Assert.Equal("t129", list[0].Text);
+    }
+
+    [Fact]
+    public void Artefakte()
+    {
+        Assert.True(Quality.IsLikelyArtifact("...", TimeSpan.FromSeconds(3)));
+        Assert.True(Quality.IsLikelyArtifact("Vielen Dank fürs Zuschauen und bis bald", TimeSpan.FromSeconds(0.4)));
+        Assert.False(Quality.IsLikelyArtifact("Ja", TimeSpan.FromSeconds(0.4)));
+    }
+}

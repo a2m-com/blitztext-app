@@ -1,0 +1,177 @@
+using Blitztext.Core;
+
+namespace Blitztext.Windows;
+
+internal enum PillState { Hidden, Recording, Working, Done, Error }
+
+/// <summary>Ablauf eines Diktats: aufnehmen, an OpenAI schicken, einfügen. Läuft komplett im Oberflächen-Thread.</summary>
+internal sealed class Dictation(
+    Func<IRecorder> createRecorder, OpenAIClient client, Func<string?> loadKey, Func<AppSettings> settings, OutputMuter muter)
+{
+    private sealed record Session(Mode Mode, nint Target, IRecorder Recorder) 
+    {
+        public Task Started = Task.CompletedTask;
+        public Task? Muted;
+    }
+    private sealed record Job(Mode Mode, nint Target, byte[] Pcm);
+
+    // OpenAI nimmt höchstens 25 MB an, das wären gut 13 Minuten.
+    private static readonly TimeSpan MaxDuration = TimeSpan.FromMinutes(12);
+
+    private Session? _session;
+    private Job? _failed;
+    private Task _previous = Task.CompletedTask;
+
+    public event Action<PillState, string>? StateChanged;
+    public event Action<HistoryEntry>? Finished;
+    public event Action<bool>? RecordingChanged;
+    public event Action? KeyMissing;
+
+    public bool IsRecording => _session is not null;
+    public float Level => _session?.Recorder.Level ?? 0;
+    public bool HasFailedRecording => _failed is not null;
+
+    public void OnSignal(HotkeySignal signal, Mode mode)
+    {
+        var hold = settings().HotkeyMode == HotkeyMode.Hold;
+        switch (signal)
+        {
+            case HotkeySignal.Down when _session is null: _ = BeginAsync(mode); break;
+            case HotkeySignal.Down when !hold: _ = EndAsync(discard: false); break;
+            case HotkeySignal.Up when hold && _session?.Mode == mode: _ = EndAsync(discard: false); break;
+            case HotkeySignal.Cancel: _ = EndAsync(discard: true); break;
+        }
+    }
+
+    private async Task BeginAsync(Mode mode)
+    {
+        if (string.IsNullOrEmpty(loadKey())) { KeyMissing?.Invoke(); return; }
+
+        var session = new Session(mode, Native.GetForegroundWindow(), createRecorder());
+        _session = session;
+        RecordingChanged?.Invoke(true);
+        StateChanged?.Invoke(PillState.Recording, ModeInfo.Name(mode));
+
+        var microphone = settings().Microphone;
+        var mute = settings().MuteWhileRecording;
+        session.Started = Task.Run(() => session.Recorder.Start(microphone));
+        try
+        {
+            await session.Started;
+            if (mute && _session == session) await (session.Muted = Task.Run(muter.Mute));
+        }
+        catch (Exception e)
+        {
+            if (_session == session) SetIdle();
+            session.Recorder.Dispose();
+            StateChanged?.Invoke(PillState.Error, "Mikrofon nicht verfügbar: " + e.Message);
+            return;
+        }
+
+        // Falls das Loslassen nie ankommt, endet die Aufnahme von selbst.
+        await Task.Delay(MaxDuration);
+        if (_session == session) await EndAsync(discard: false);
+    }
+
+    public async Task EndAsync(bool discard)
+    {
+        if (_session is not { } session) return;
+        SetIdle();
+        try { await session.Started; }
+        catch (Exception) { return; } // schon in BeginAsync gemeldet
+
+        var pcm = await session.Recorder.StopAsync();
+        session.Recorder.Dispose();
+        if (session.Muted is { } muted)
+        {
+            await muted;
+            await Task.Run(muter.Restore);
+        }
+
+        if (discard) { Show(PillState.Hidden, ""); return; }
+        if (Wav.Duration(pcm) < Quality.MinimumDuration) { Show(PillState.Error, "Zu kurz. Taste beim Sprechen gedrückt halten."); return; }
+        Enqueue(new Job(session.Mode, session.Target, pcm));
+    }
+
+    public void RetryFailed()
+    {
+        if (_failed is not { } job) return;
+        _failed = null;
+        // Das Fenster von damals ist nicht mehr maßgeblich: Text nur in die Zwischenablage.
+        Enqueue(job with { Target = 0 });
+    }
+
+    private void SetIdle()
+    {
+        _session = null;
+        RecordingChanged?.Invoke(false);
+    }
+
+    private void Enqueue(Job job)
+    {
+        // Mehrere Diktate laufen gleichzeitig, eingefügt wird in der gesprochenen Reihenfolge.
+        _previous = ProcessAsync(job, _previous);
+    }
+
+    private async Task ProcessAsync(Job job, Task previous)
+    {
+        var current = settings();
+        try
+        {
+            var key = loadKey() ?? throw new OpenAIException("Es ist kein API-Key gespeichert.");
+            Show(PillState.Working, "Wird transkribiert …");
+            var duration = Wav.Duration(job.Pcm);
+            var terms = duration.TotalSeconds >= 0.9 ? current.CustomTerms : [];
+            var text = await client.TranscribeAsync(key, Wav.FromPcm(job.Pcm), current.Language, terms);
+            if (Quality.IsLikelyArtifact(text, duration)) { Show(PillState.Error, "Es war nichts zu hören."); return; }
+
+            string? problem = null;
+            if (job.Mode != Mode.Dictation)
+            {
+                Show(PillState.Working, "Wird formuliert …");
+                try { text = await client.RewriteAsync(key, Prompts.For(job.Mode, current), text); }
+                catch (OpenAIException e) { problem = e.Message; }
+            }
+
+            await previous;
+            Finished?.Invoke(new HistoryEntry(DateTime.Now, job.Mode, text));
+            if (!Paster.Copy(text)) { Show(PillState.Error, "Zwischenablage gesperrt. Der Text steht im Verlauf."); return; }
+
+            if (problem is not null)
+                Show(PillState.Error, problem + " Der gesprochene Wortlaut liegt in der Zwischenablage.");
+            else if (job.Target != 0 && Native.GetForegroundWindow() == job.Target && Native.SendPaste())
+                Show(PillState.Done, "Eingefügt");
+            else
+                Show(PillState.Done, "Text liegt in der Zwischenablage (Strg+V)");
+        }
+        catch (Exception e)
+        {
+            _failed = job;
+            Show(PillState.Error, e.Message + " Nochmal senden: Rechtsklick auf das Blitztext-Symbol.");
+        }
+    }
+
+    /// <summary>Meldungen eines älteren Diktats verdecken nie eine laufende Aufnahme.</summary>
+    private void Show(PillState state, string text)
+    {
+        if (_session is null) StateChanged?.Invoke(state, text);
+    }
+}
+
+internal static class Paster
+{
+    /// <summary>Kopiert den Text, ohne dass er im Windows-Zwischenablageverlauf oder in der Cloud landet.</summary>
+    public static bool Copy(string text)
+    {
+        var data = new DataObject();
+        data.SetData(DataFormats.UnicodeText, text);
+        foreach (var format in new[] { "ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory", "CanUploadToCloudClipboard" })
+            data.SetData(format, new MemoryStream(new byte[4]));
+        try
+        {
+            Clipboard.SetDataObject(data, copy: true, retryTimes: 8, retryDelay: 40);
+            return true;
+        }
+        catch (System.Runtime.InteropServices.ExternalException) { return false; }
+    }
+}

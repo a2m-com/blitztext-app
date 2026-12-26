@@ -1,0 +1,50 @@
+name: Blitztext Windows bauen
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'windows/**'
+      - '.github/workflows/build-windows.yml'
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  tests:
+    name: Kern prüfen
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - run: dotnet test windows/Blitztext.Tests
+  installer:
+    name: Installer bauen und auf Windows prüfen
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - name: App bauen
+        run: dotnet publish windows/Blitztext.Windows -c Release -o windows/publish
+      - name: Installer bauen
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc /Qp windows\installer\Blitztext.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Installieren, prüfen, deinstallieren
+        shell: pwsh
+        run: windows\installer\pruefen.ps1 -Setup (Get-Item windows\ausgabe\*.exe).FullName -Out windows\pruefung
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Pruefung
+          path: |
+            windows/pruefung/*.png
+            windows/pruefung/ergebnis.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Blitztext-Windows
+          path: windows/ausgabe/*.exe
+          compression-level: 0
