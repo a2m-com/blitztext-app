@@ -92,7 +92,7 @@ internal sealed class SettingsForm : Form
             (int)s.HotkeyMode, i => Change(x => x.HotkeyMode = (HotkeyMode)i)), Hint("Esc verwirft eine laufende Aufnahme."));
 
         Row(table, "Verhalten",
-            Check("Musik und Ton während der Aufnahme stummschalten", s.MuteWhileRecording, v => Change(x => x.MuteWhileRecording = v)),
+            Check("Musik während der Aufnahme anhalten", s.MuteWhileRecording, v => Change(x => x.MuteWhileRecording = v)),
             Check("Mit Windows starten", _app.Autostart, v => { if (!_loading) _app.Autostart = v; }));
         Fill(table);
         return page;

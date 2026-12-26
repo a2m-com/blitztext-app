@@ -1,6 +1,7 @@
 using Blitztext.Core;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
+using global::Windows.Media.Control;
 
 namespace Blitztext.Windows;
 
@@ -101,7 +102,7 @@ internal sealed class ProgramOutput(AudioSessionControl session, bool bluetooth)
 
     /// <param name="file">Hier stehen die stummen Programme, bis ihr Ton zurück ist.</param>
     public static OutputMuter CreateMuter(string file) => new(
-        Visit, Log.Write, bluetoothPause: TimeSpan.FromSeconds(1.5), step: TimeSpan.FromMilliseconds(100),
+        Visit, new Players(), Log.Write, bluetoothPause: TimeSpan.FromSeconds(1.2), step: TimeSpan.FromMilliseconds(70),
         JsonStore.Load<Dictionary<string, float>>(file), held => JsonStore.WriteAtomic(file, JsonStore.Serialize(held)));
 
     public static void Visit(Action<IOutput> action)
@@ -137,4 +138,53 @@ internal sealed class ProgramOutput(AudioSessionControl session, bool bluetooth)
         try { return device.Properties.Contains(Enumerator) && device.Properties[Enumerator].Value is string s && s.StartsWith("BTH", StringComparison.OrdinalIgnoreCase); }
         catch (Exception) { return false; }
     }
+}
+
+/// <summary>Alles, was unter Windows auf die Medientasten hört: Browser, Spotify, Radio-Apps.</summary>
+internal sealed class Players : IPlayers
+{
+    private const GlobalSystemMediaTransportControlsSessionPlaybackStatus Playing = GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(1);
+
+    private readonly SemaphoreSlim _gate = new(1);
+    private readonly List<GlobalSystemMediaTransportControlsSession> _paused = [];
+
+    public async Task PauseAsync()
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            var manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync().AsTask().WaitAsync(Timeout);
+            foreach (var player in manager.GetSessions())
+            {
+                if (!IsPlaying(player) || !await player.TryPauseAsync().AsTask().WaitAsync(Timeout)) continue;
+                _paused.Add(player);
+                Log.Write("Angehalten: " + player.SourceAppUserModelId);
+            }
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task ResumeAsync()
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            foreach (var player in _paused)
+            {
+                try
+                {
+                    var ok = IsPlaying(player) || await player.TryPlayAsync().AsTask().WaitAsync(Timeout);
+                    // Radio muss erst wieder laden. Erst einblenden, wenn es läuft.
+                    for (var i = 0; ok && i < 15 && !IsPlaying(player); i++) await Task.Delay(100);
+                    Log.Write($"Läuft weiter: {player.SourceAppUserModelId}{(IsPlaying(player) ? "" : " (nein)")}");
+                }
+                catch (Exception e) { Log.Write("Weiterspielen ging nicht: " + e.Message); }
+            }
+            _paused.Clear();
+        }
+        finally { _gate.Release(); }
+    }
+
+    private static bool IsPlaying(GlobalSystemMediaTransportControlsSession player) => player.GetPlaybackInfo()?.PlaybackStatus == Playing;
 }

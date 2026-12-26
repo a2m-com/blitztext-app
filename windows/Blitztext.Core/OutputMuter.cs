@@ -13,18 +13,28 @@ public interface IOutput
     float Volume { get; set; }
 }
 
+/// <summary>Pause und Weiter wie mit den Medientasten, aber nur für das, was wirklich läuft.</summary>
+public interface IPlayers
+{
+    Task PauseAsync();
+    /// <summary>Spielt nur weiter, was <see cref="PauseAsync"/> angehalten hat.</summary>
+    Task ResumeAsync();
+}
+
 /// <summary>
-/// Schaltet während der Aufnahme alle Programme stumm und blendet sie danach auf die alte Lautstärke ein.
+/// Blendet Musik vor der Aufnahme aus, hält sie an und lässt sie danach weiterlaufen, von leise auf die alte Lautstärke.
+/// Was sich nicht anhalten lässt (Spiele, manche Radios), ist so lange stumm.
 /// Nicht das Gerät: Bluetooth-Kopfhörer wechseln beim Aufnehmen in den Telefonmodus und vergessen dabei die Stummschaltung.
 /// </summary>
 /// <param name="visit">Geht alle Programme durch, die gerade einen Regler haben.</param>
 /// <param name="held">Noch stumme Programme vom letzten Mal, falls Blitztext mittendrin beendet wurde.</param>
 /// <param name="save">Merkt sich die stummen Programme mit ihrer alten Lautstärke.</param>
 public sealed class OutputMuter(
-    Action<Action<IOutput>> visit, Action<string> log, TimeSpan bluetoothPause, TimeSpan step,
+    Action<Action<IOutput>> visit, IPlayers players, Action<string> log, TimeSpan bluetoothPause, TimeSpan step,
     Dictionary<string, float>? held = null, Action<Dictionary<string, float>>? save = null)
 {
     private const int Steps = 12;
+    private const int StepsOut = 4;
 
     private readonly object _lock = new();
     private readonly Dictionary<string, float> _held = held ?? [];
@@ -32,23 +42,45 @@ public sealed class OutputMuter(
     private int _run; // Jede neue Aktion bricht ein laufendes Einblenden ab.
     private bool _bluetooth;
 
-    /// <summary>Wahr, wenn gerade Musik auf Bluetooth-Kopfhörern lief. Ihr Rest ist dann noch unterwegs.</summary>
-    public bool Mute()
+    /// <summary>Kommt zurück, sobald es still ist. Wahr, wenn Musik auf Bluetooth-Kopfhörern lief: Ihr Rest ist dann noch unterwegs.</summary>
+    public async Task<bool> MuteAsync()
     {
+        int run;
+        bool playing = false, bluetooth = false;
         lock (_lock)
         {
             _users++;
-            _run++;
-            var playing = MuteAll();
-            log($"Stumm: {_held.Count} Programme{(playing ? ", Musik über Bluetooth" : "")}");
-            return playing;
+            run = ++_run;
+            Visit(output =>
+            {
+                if (output.Muted || !output.Playing) return;
+                playing = true;
+                bluetooth |= output.Bluetooth;
+            });
         }
+        for (var i = StepsOut - 1; playing && i > 0; i--)
+        {
+            lock (_lock)
+            {
+                if (run != _run) return bluetooth;
+                HoldAll(output => output.Volume = Math.Min(output.Volume, _held[output.Id] * i / StepsOut));
+            }
+            await Task.Delay(step / 2);
+        }
+        lock (_lock)
+        {
+            if (run != _run) return bluetooth;
+            HoldAll(output => output.Muted = true);
+            log($"Stumm: {_held.Count} Programme{(playing ? ", es lief Musik" : "")}{(bluetooth ? " über Bluetooth" : "")}");
+        }
+        await Try(players.PauseAsync);
+        return bluetooth;
     }
 
     /// <summary>Beim Moduswechsel legen Programme ihren Ton manchmal neu an. Der wird hier mit stumm.</summary>
     public void Refresh()
     {
-        lock (_lock) { if (_users > 0) MuteAll(); }
+        lock (_lock) { if (_users > 0) HoldAll(output => output.Muted = true); }
     }
 
     public async Task RestoreAsync()
@@ -67,9 +99,10 @@ public sealed class OutputMuter(
             lock (_lock)
             {
                 if (run != _run) return;
-                MuteAll();
+                HoldAll(output => output.Muted = true);
             }
         }
+        await Try(players.ResumeAsync);
         for (var i = 0; i <= Steps; i++)
         {
             if (i > 0) await Task.Delay(step);
@@ -91,26 +124,27 @@ public sealed class OutputMuter(
             _run++;
             Restore(1);
         }
+        _ = Try(players.ResumeAsync);
     }
 
-    private bool MuteAll()
+    private async Task Try(Func<Task> action)
     {
-        var playing = false;
+        try { await action(); }
+        catch (Exception e) { log("Pause oder Weiter ging nicht: " + e.Message); }
+    }
+
+    /// <summary>Merkt sich die alte Lautstärke, bevor <paramref name="silence"/> sie ändert.</summary>
+    private void HoldAll(Action<IOutput> silence)
+    {
         var before = _held.Count;
         Visit(output =>
         {
-            if (!_held.ContainsKey(output.Id))
-            {
-                if (output.Muted) return; // vom Nutzer stumm geschaltet
-                _held[output.Id] = output.Volume;
-            }
-            if (output.Muted) return;
+            if (output.Muted) return; // schon still, oder vom Nutzer stumm geschaltet
+            _held.TryAdd(output.Id, output.Volume);
             _bluetooth |= output.Bluetooth;
-            playing |= output.Bluetooth && output.Playing;
-            output.Muted = true;
+            silence(output);
         });
         if (_held.Count != before) Save();
-        return playing;
     }
 
     private void Restore(float share)

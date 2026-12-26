@@ -61,12 +61,12 @@ internal sealed class Dictation(
         var microphone = settings().Microphone;
         var mute = settings().MuteWhileRecording;
         // Erst stumm, dann das Mikrofon: Sonst scheppert die Musik im Telefonmodus der Bluetooth-Kopfhörer.
-        var muted = mute ? Task.Run(muter.Mute) : Task.FromResult(false);
+        var muted = mute ? Task.Run(muter.MuteAsync) : Task.FromResult(false);
         if (mute) session.Muted = muted;
         session.Started = Task.Run(async () =>
         {
             // Was schon zum Kopfhörer unterwegs ist, erst ausklingen lassen.
-            if (await Task.WhenAny(muted, Task.Delay(500)) == muted && await muted) await Task.Delay(MusicTail);
+            if (await Task.WhenAny(muted, Task.Delay(800)) == muted && await muted) await Task.Delay(MusicTail);
             session.Recorder.Start(microphone);
         });
         try

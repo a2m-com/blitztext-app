@@ -258,9 +258,20 @@ public class OutputMuterTests
         public float Volume { get => _volume; set { _volume = value; Events.Add(value.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)); } }
     }
 
-    private static OutputMuter Muter(IEnumerable<IOutput> outputs, int pauseMs = 0, int stepMs = 1,
+    private sealed class FakePlayers(List<string>? events = null, bool broken = false) : IPlayers
+    {
+        public Task PauseAsync() => Add("pause");
+        public Task ResumeAsync() => Add("weiter");
+        private Task Add(string name)
+        {
+            events?.Add(name);
+            return broken ? Task.FromException(new InvalidOperationException()) : Task.CompletedTask;
+        }
+    }
+
+    private static OutputMuter Muter(IEnumerable<IOutput> outputs, int pauseMs = 0, int stepMs = 2, IPlayers? players = null,
         Dictionary<string, float>? held = null, Action<Dictionary<string, float>>? save = null) =>
-        new(action => { foreach (var o in outputs.ToList()) action(o); }, _ => { },
+        new(action => { foreach (var o in outputs.ToList()) action(o); }, players ?? new FakePlayers(), _ => { },
             TimeSpan.FromMilliseconds(pauseMs), TimeSpan.FromMilliseconds(stepMs), held, save);
 
     [Fact]
@@ -268,7 +279,7 @@ public class OutputMuterTests
     {
         FakeOutput radio = new(), game = new("spiel") { Volume = 0.3f };
         var muter = Muter([radio, game]);
-        muter.Mute();
+        await muter.MuteAsync();
         Assert.True(radio.Muted && game.Muted);
         await muter.RestoreAsync();
         Assert.Equal(["stumm", "0.00", "laut", "0.05"], radio.Events.Take(4));
@@ -278,11 +289,25 @@ public class OutputMuterTests
     }
 
     [Fact]
-    public void Nur_laufende_Musik_ueber_Bluetooth_braucht_Zeit_zum_Ausklingen()
+    public async Task Musik_blendet_aus_haelt_an_und_laeuft_weiter()
     {
-        Assert.True(Muter([new FakeOutput(bluetooth: true) { Playing = true }]).Mute());
-        Assert.False(Muter([new FakeOutput(bluetooth: true)]).Mute());
-        Assert.False(Muter([new FakeOutput { Playing = true }]).Mute());
+        var radio = new FakeOutput { Playing = true };
+        radio.Events.Clear();
+        var muter = Muter([radio], players: new FakePlayers(radio.Events));
+        await muter.MuteAsync();
+        Assert.Equal(["0.45", "0.30", "0.15", "stumm", "pause"], radio.Events);
+        radio.Events.Clear();
+        await muter.RestoreAsync();
+        Assert.Equal(["weiter", "0.00", "laut", "0.05"], radio.Events.Take(4));
+        Assert.Equal(0.6f, radio.Volume, 3);
+    }
+
+    [Fact]
+    public async Task Nur_laufende_Musik_ueber_Bluetooth_braucht_Zeit_zum_Ausklingen()
+    {
+        Assert.True(await Muter([new FakeOutput(bluetooth: true) { Playing = true }]).MuteAsync());
+        Assert.False(await Muter([new FakeOutput(bluetooth: true)]).MuteAsync());
+        Assert.False(await Muter([new FakeOutput { Playing = true }]).MuteAsync());
     }
 
     [Fact]
@@ -290,7 +315,7 @@ public class OutputMuterTests
     {
         var radio = new FakeOutput(bluetooth: true);
         var muter = Muter([radio], pauseMs: 300, stepMs: 10);
-        muter.Mute();
+        await muter.MuteAsync();
         var restore = muter.RestoreAsync();
         await Task.Delay(50);
         Assert.True(radio.Muted);
@@ -304,10 +329,10 @@ public class OutputMuterTests
     {
         var radio = new FakeOutput();
         var muter = Muter([radio], stepMs: 40);
-        muter.Mute();
+        await muter.MuteAsync();
         var restore = muter.RestoreAsync();
         await Task.Delay(100);
-        muter.Mute();
+        await muter.MuteAsync();
         await restore;
         Assert.True(radio.Muted);
         Assert.True(radio.Volume < 0.6f);
@@ -321,7 +346,7 @@ public class OutputMuterTests
     {
         var radio = new FakeOutput { Muted = true };
         var muter = Muter([radio]);
-        muter.Mute();
+        await muter.MuteAsync();
         await muter.RestoreAsync();
         Assert.True(radio.Muted);
         Assert.Equal(0.6f, radio.Volume, 3);
@@ -333,7 +358,7 @@ public class OutputMuterTests
         FakeOutput stereo = new("radio|stereo", true), phone = new("radio|telefon", true) { Volume = 1 };
         List<IOutput> outputs = [stereo];
         var muter = Muter(outputs);
-        muter.Mute();
+        await muter.MuteAsync();
         outputs.Add(phone);
         stereo.Muted = false; // Der Wechsel hebt die Stummschaltung auf
         muter.Refresh();
@@ -351,7 +376,7 @@ public class OutputMuterTests
         var radio = new FakeOutput();
         List<IOutput> outputs = [radio];
         var muter = Muter(outputs, save: held => saved = new(held));
-        muter.Mute();
+        await muter.MuteAsync();
         outputs.Clear();
         await muter.RestoreAsync();
         Assert.Equal(0.6f, saved["radio"], 3);
@@ -365,8 +390,8 @@ public class OutputMuterTests
     [Fact]
     public async Task Fehlendes_Geraet_stoert_nicht()
     {
-        var none = new OutputMuter(_ => throw new InvalidOperationException(), _ => { }, default, default);
-        none.Mute();
+        var none = new OutputMuter(_ => throw new InvalidOperationException(), new FakePlayers(broken: true), _ => { }, default, default);
+        await none.MuteAsync();
         none.Refresh();
         await none.RestoreAsync();
         none.RestoreNow();
