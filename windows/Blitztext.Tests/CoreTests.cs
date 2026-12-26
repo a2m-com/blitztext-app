@@ -101,7 +101,7 @@ public class HotkeyTests
         Assert.True(new Hotkey(Mods.Ctrl, A).IsValid);
         Assert.False(new Hotkey(Mods.Ctrl, 0xA2).IsValid);
         Assert.All(ModeInfo.All, m => Assert.True(Hotkey.Default(m).IsValid));
-        Assert.Equal("Strg + F9", Hotkey.Default(Mode.Emoji).ToString());
+        Assert.Equal("Win + Leertaste", Hotkey.Default(Mode.Emoji).ToString());
     }
 }
 

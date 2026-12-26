@@ -88,6 +88,13 @@ internal static class SelfTest
                 await Task.Delay(900);
                 Check("Strg + Win formuliert um", box.Text == "Freundlich formuliert." && Native.GetForegroundWindow() == form.Handle);
                 box.Clear();
+                Press(Win, true); Press(0x20, true);
+                await Task.Delay(300);
+                Check("Win + Leertaste startet die Aufnahme", app.Dictation.IsRecording);
+                Press(0x20, false); Press(Win, false);
+                await Task.Delay(900);
+                Check("Win + Leertaste formuliert um, ohne Leerzeichen und Startmenü", box.Text == "Freundlich formuliert." && Native.GetForegroundWindow() == form.Handle);
+                box.Clear();
                 var entries = app.History.Count;
                 Press(Win, true); Press(Shift, true);
                 await Task.Delay(150);

@@ -54,7 +54,7 @@ public sealed record Hotkey(Mods Mods, int Key, int MouseButton = 0)
         Mode.Dictation => new(Mods.Win | Mods.Shift, 0),
         Mode.Improve => new(Mods.Win | Mods.Ctrl, 0),
         Mode.Calm => new(Mods.Win | Mods.Alt, 0),
-        _ => new(Mods.Ctrl, 0x78), // Strg + F9, für Cmd gibt es unter Windows keine Entsprechung
+        _ => new(Mods.Win, 0x20), // Win + Leertaste: Cmd ist unter Windows selbst die Win-Taste
     };
 
     public override string ToString()

@@ -17,7 +17,7 @@ Den vorhandenen Key vom Mac weiterverwenden: **Schlüsselbundverwaltung** öffne
 | Umschalt + Win halten | Blitztext: Wortlaut (Mac: fn + Umschalt) |
 | Strg + Win halten | Blitztext+: sauber formuliert (Mac: fn + Control) |
 | Alt + Win halten | Blitztext $%&!: Ärger in ruhigen Ton (Mac: fn + Option) |
-| Strg + F9 halten | Blitztext :): mit Emojis |
+| Win + Leertaste halten | Blitztext :): mit Emojis (Mac: fn + Cmd). Die Tastatursprache wechselst du dann mit Alt + Umschalt |
 | Esc | laufende Aufnahme verwerfen |
 
 Alle Belegungen lassen sich unter **Einstellungen > Tasten** ändern, auch auf Maustasten.

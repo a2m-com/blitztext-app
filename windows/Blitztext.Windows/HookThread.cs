@@ -150,7 +150,7 @@ internal sealed class HookThread : IDisposable
 
     private bool Handle(HotkeyResult result)
     {
-        if (result.Signal == HotkeySignal.Down && _matcher.Bindings.TryGetValue(result.Mode, out var key) && key.IsModifierOnly) MaskModifiers();
+        if (result.Signal == HotkeySignal.Down && _matcher.Bindings.TryGetValue(result.Mode, out var key) && (key.Mods & (Mods.Win | Mods.Alt)) != 0) MaskModifiers();
         if (result.Signal != HotkeySignal.None) _ui.Post(_ => _onSignal(result.Signal, result.Mode), null);
         return result.Swallow;
     }
