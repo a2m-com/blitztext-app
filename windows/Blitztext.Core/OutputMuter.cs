@@ -25,8 +25,8 @@ public sealed class OutputMuter(
     Action<Action<IOutput>> visit, Action<string> log, TimeSpan bluetoothPause, TimeSpan step,
     Dictionary<string, float>? held = null, Action<Dictionary<string, float>>? save = null)
 {
-    private const int Steps = 12;
-    private const int StepsOut = 4;
+    private const int Steps = 25;
+    private const int StepsOut = 6;
 
     private readonly object _lock = new();
     private readonly Dictionary<string, float> _held = held ?? [];
@@ -55,9 +55,9 @@ public sealed class OutputMuter(
             lock (_lock)
             {
                 if (run != _run) return bluetooth;
-                HoldAll(output => output.Volume = Math.Min(output.Volume, _held[output.Id] * i / StepsOut));
+                HoldAll(output => output.Volume = Math.Min(output.Volume, _held[output.Id] * Curve(i, StepsOut)));
             }
-            await Task.Delay(step / 2);
+            await Task.Delay(step);
         }
         lock (_lock)
         {
@@ -99,7 +99,7 @@ public sealed class OutputMuter(
             lock (_lock)
             {
                 if (run != _run) return; // Neues Diktat: bleibt stumm, die alte Lautstärke ist gemerkt.
-                Restore((float)i / Steps);
+                Restore(Curve(i, Steps));
             }
         }
         log("Ton ist zurück");
@@ -115,6 +115,9 @@ public sealed class OutputMuter(
             Restore(1);
         }
     }
+
+    /// <summary>Quadratisch, weil das Ohr leise Töne lauter wahrnimmt: Gleich große Schritte klängen wie ein Sprung.</summary>
+    private static float Curve(int i, int steps) => (float)i * i / (steps * steps);
 
     /// <summary>Merkt sich die alte Lautstärke, bevor <paramref name="silence"/> sie ändert.</summary>
     private void HoldAll(Action<IOutput> silence)

@@ -101,7 +101,7 @@ internal sealed class ProgramOutput(AudioSessionControl session, bool bluetooth)
 
     /// <param name="file">Hier stehen die stummen Programme, bis ihr Ton zurück ist.</param>
     public static OutputMuter CreateMuter(string file) => new(
-        Visit, Log.Write, bluetoothPause: TimeSpan.FromSeconds(1.2), step: TimeSpan.FromMilliseconds(70),
+        Visit, Log.Write, bluetoothPause: TimeSpan.FromSeconds(1.2), step: TimeSpan.FromMilliseconds(40),
         JsonStore.Load<Dictionary<string, float>>(file), held => JsonStore.WriteAtomic(file, JsonStore.Serialize(held)));
 
     public static void Visit(Action<IOutput> action)

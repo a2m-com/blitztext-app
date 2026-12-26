@@ -271,7 +271,7 @@ public class OutputMuterTests
         await muter.MuteAsync();
         Assert.True(radio.Muted && game.Muted);
         await muter.RestoreAsync();
-        Assert.Equal(["stumm", "0.00", "laut", "0.05"], radio.Events.Take(4));
+        Assert.Equal(["stumm", "0.00", "laut", "0.00"], radio.Events.Take(4));
         Assert.False(radio.Muted || game.Muted);
         Assert.Equal(0.6f, radio.Volume, 3);
         Assert.Equal(0.3f, game.Volume, 3);
@@ -284,10 +284,12 @@ public class OutputMuterTests
         radio.Events.Clear();
         var muter = Muter([radio]);
         await muter.MuteAsync();
-        Assert.Equal(["0.45", "0.30", "0.15", "stumm"], radio.Events);
+        Assert.Equal(["0.42", "0.27", "0.15", "0.07", "0.02", "stumm"], radio.Events);
         radio.Events.Clear();
         await muter.RestoreAsync();
-        Assert.Equal(["0.00", "laut", "0.05"], radio.Events.Take(3));
+        Assert.Equal(["0.00", "laut"], radio.Events.Take(2));
+        var steps = radio.Events.Skip(2).Select(e => float.Parse(e, System.Globalization.CultureInfo.InvariantCulture)).ToList();
+        Assert.All(steps.Zip(steps.Skip(1)), pair => Assert.InRange(pair.Second - pair.First, 0, 0.06f)); // kein Sprung
         Assert.Equal(0.6f, radio.Volume, 3);
     }
 
