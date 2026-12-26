@@ -4,7 +4,7 @@ Taste halten, sprechen, loslassen: Der Text steht dort, wo der Cursor ist. Windo
 
 ## Installieren
 
-1. `Blitztext-Setup-1.0.3.exe` starten. Administratorrechte sind nicht nötig.
+1. `Blitztext-Setup-1.0.4.exe` starten. Administratorrechte sind nicht nötig.
 2. Windows warnt eventuell („Der Computer wurde durch Windows geschützt“), weil das Setup nicht signiert ist: **Weitere Informationen > Trotzdem ausführen**.
 3. Beim ersten Start den OpenAI API-Key einfügen und auf **Prüfen und speichern** klicken.
 
@@ -26,6 +26,7 @@ Alle Belegungen lassen sich unter **Einstellungen > Tasten** ändern, auch auf M
 
 - **Keine Anzeige beim Drücken:** Unter **Tasten** eine andere Belegung wählen. Die Fn-Taste selbst geht nicht, Windows meldet sie den Programmen nicht.
 - **Der Anfang fehlt:** Erst sprechen, wenn die Anzeige von „Moment …“ auf Rot wechselt. Bluetooth-Kopfhörer wie AirPods brauchen dafür ein bis zwei Sekunden, ein USB-Mikrofon praktisch keine.
+- **Musik klingt beim Diktieren schlecht:** AirPods und andere Bluetooth-Kopfhörer wechseln zum Aufnehmen in den Telefonmodus. Blitztext schaltet die Musik so lange stumm und blendet sie danach leise wieder ein (**Allgemein > Musik und Ton während der Aufnahme stummschalten**). Ganz ohne Unterbrechung geht es nur mit einem anderen Mikrofon, zum Beispiel per USB.
 - **Kein Ton:** Unter **Allgemein > Mikrofon** auf **Testen** klicken. Virtuelle Mikrofone (Oculus, Steam) liefern nur Stille.
 - **Sonst:** Rechtsklick auf das Symbol neben der Uhr, **Protokoll zeigen**. Darin stehen Gerät und Fehler, nie Texte oder der Key.
 

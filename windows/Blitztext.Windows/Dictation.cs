@@ -58,12 +58,18 @@ internal sealed class Dictation(
 
         var microphone = settings().Microphone;
         var mute = settings().MuteWhileRecording;
-        session.Started = Task.Run(() => session.Recorder.Start(microphone));
+        // Erst stumm, dann das Mikrofon: Sonst scheppert die Musik im Telefonmodus der Bluetooth-Kopfhörer.
+        var muted = mute ? session.Muted = Task.Run(muter.Mute) : Task.CompletedTask;
+        session.Started = Task.Run(async () =>
+        {
+            await Task.WhenAny(muted, Task.Delay(300));
+            session.Recorder.Start(microphone);
+        });
         try
         {
             await session.Started.WaitAsync(DeviceTimeout);
             Log.Write($"Aufnahme läuft: {session.Recorder.Device}");
-            if (mute && _session == session) session.Muted = Task.Run(muter.Mute);
+            if (mute) _ = Task.Run(muter.Refresh);
         }
         catch (Exception e)
         {
@@ -117,13 +123,19 @@ internal sealed class Dictation(
     /// <summary>Gerät schließen und Ton wieder einschalten, ohne dass ein hängender Treiber die App aufhält.</summary>
     private void Release(Session session)
     {
-        _ = Task.Run(async () =>
+        var closed = Task.Run(async () =>
         {
             try { await session.Started; } catch (Exception) { }
             try { session.Recorder.Dispose(); }
             catch (Exception e) { Log.Write("Mikrofon ließ sich nicht schließen: " + e.Message); }
         });
-        if (session.Muted is { } muted) _ = Task.Run(async () => { await muted; muter.Restore(); });
+        if (session.Muted is not { } muted) return;
+        _ = Task.Run(async () =>
+        {
+            await muted;
+            await Task.WhenAny(closed, Task.Delay(DeviceTimeout));
+            await muter.RestoreAsync();
+        });
     }
 
     private void ShowDeviceError(Session session, Exception e)

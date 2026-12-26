@@ -240,10 +240,20 @@ internal static class SelfTest
                 window.Close();
                 log.WriteLine("INFO    Mikrofontest: " + (await app.TestMicrophoneAsync()).Text);
 
-                var muter = new OutputMuter();
-                muter.Mute();
-                muter.RestoreNow();
-                Check("Stummschalten ohne Absturz", true);
+                await Task.Run(async () =>
+                {
+                    var muter = WindowsOutput.CreateMuter();
+                    using var output = WindowsOutput.Current();
+                    if (output is null) log.WriteLine("INFO    Kein Ausgabegerät");
+                    var volume = output?.Volume;
+                    muter.Mute();
+                    if (output is not null) Check("Musik ist während der Aufnahme stumm", output.Muted);
+                    await muter.RestoreAsync();
+                    if (output is not null) Check("Musik kommt gleich laut zurück", !output.Muted && Math.Abs(output.Volume - volume!.Value) < 0.02);
+                    muter.Mute();
+                    muter.RestoreNow();
+                    Check("Stummschalten ohne Absturz", output is null || !output.Muted);
+                });
                 try { using var mic = new MicRecorder(); mic.Start(""); await Task.Delay(300); log.WriteLine($"INFO    Mikrofon: {(await mic.StopAsync()).Length} Byte"); }
                 catch (Exception e) { log.WriteLine("INFO    Mikrofon: " + e.Message); }
             }

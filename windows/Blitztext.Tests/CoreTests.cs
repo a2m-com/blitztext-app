@@ -243,3 +243,109 @@ public class StoreTests
         Assert.False(new Hotkey(Mods.None, 0x41).IsValid);
     }
 }
+
+public class OutputMuterTests
+{
+    private sealed class FakeOutput(string id = "a", bool bluetooth = false) : IOutput
+    {
+        public readonly List<string> Events = [];
+        private bool _muted;
+        private float _volume = 0.6f;
+        public string Id => id;
+        public bool Bluetooth => bluetooth;
+        public bool Muted { get => _muted; set { _muted = value; Events.Add(value ? "stumm" : "laut"); } }
+        public float Volume { get => _volume; set { _volume = value; Events.Add(value.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)); } }
+        public void Dispose() { }
+    }
+
+    private static OutputMuter Muter(Func<IOutput?> current, int pauseMs = 0, int stepMs = 1) =>
+        new(current, _ => { }, TimeSpan.FromMilliseconds(pauseMs), TimeSpan.FromMilliseconds(stepMs));
+
+    [Fact]
+    public async Task Musik_kommt_leise_zurueck_und_endet_bei_alter_Lautstaerke()
+    {
+        var output = new FakeOutput();
+        var muter = Muter(() => output);
+        muter.Mute();
+        Assert.True(output.Muted);
+        await muter.RestoreAsync();
+        Assert.Equal(["stumm", "0.00", "laut", "0.05"], output.Events.Take(4));
+        Assert.False(output.Muted);
+        Assert.Equal(0.6f, output.Volume, 3);
+    }
+
+    [Fact]
+    public async Task Bluetooth_bleibt_stumm_bis_der_Wechsel_vorbei_ist()
+    {
+        var output = new FakeOutput(bluetooth: true);
+        var muter = Muter(() => output, pauseMs: 300);
+        muter.Mute();
+        var restore = muter.RestoreAsync();
+        await Task.Delay(50);
+        Assert.True(output.Muted);
+        await restore;
+        Assert.False(output.Muted);
+    }
+
+    [Fact]
+    public async Task Neues_Diktat_beim_Einblenden_merkt_sich_die_alte_Lautstaerke()
+    {
+        var output = new FakeOutput();
+        var muter = Muter(() => output, stepMs: 40);
+        muter.Mute();
+        var restore = muter.RestoreAsync();
+        await Task.Delay(100);
+        muter.Mute();
+        await restore;
+        Assert.True(output.Muted);
+        Assert.True(output.Volume < 0.6f);
+        await muter.RestoreAsync();
+        Assert.False(output.Muted);
+        Assert.Equal(0.6f, output.Volume, 3);
+    }
+
+    [Fact]
+    public async Task Selbst_stumm_geschaltet_bleibt_stumm()
+    {
+        var output = new FakeOutput { Muted = true };
+        var muter = Muter(() => output);
+        muter.Mute();
+        await muter.RestoreAsync();
+        Assert.True(output.Muted);
+        Assert.Equal(0.6f, output.Volume, 3);
+    }
+
+    [Fact]
+    public async Task Geraetewechsel_beim_Aufnehmen_stellt_beide_wieder_her()
+    {
+        FakeOutput stereo = new("stereo"), phone = new("telefon") { Volume = 0.3f };
+        IOutput now = stereo;
+        var muter = Muter(() => now);
+        muter.Mute();
+        now = phone;
+        stereo.Muted = false; // Der Wechsel hebt die Stummschaltung auf
+        muter.Refresh();
+        Assert.True(stereo.Muted && phone.Muted);
+        await muter.RestoreAsync();
+        Assert.False(stereo.Muted || phone.Muted);
+        Assert.Equal(0.6f, stereo.Volume, 3);
+        Assert.Equal(0.3f, phone.Volume, 3);
+    }
+
+    [Fact]
+    public async Task Beenden_stellt_sofort_her_und_fehlendes_Geraet_stoert_nicht()
+    {
+        var output = new FakeOutput();
+        var muter = Muter(() => output);
+        muter.Mute();
+        muter.RestoreNow();
+        Assert.False(output.Muted);
+        Assert.Equal(0.6f, output.Volume, 3);
+
+        var none = Muter(() => throw new InvalidOperationException());
+        none.Mute();
+        none.Refresh();
+        await none.RestoreAsync();
+        none.RestoreNow();
+    }
+}

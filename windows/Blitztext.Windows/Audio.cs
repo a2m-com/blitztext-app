@@ -94,49 +94,36 @@ internal sealed class MicRecorder : IRecorder
     public void Dispose() => _wave?.Dispose();
 }
 
-/// <summary>Schaltet die Wiedergabe während der Aufnahme stumm und danach dasselbe Gerät wieder ein.</summary>
-internal sealed class OutputMuter
+/// <summary>Das Gerät, über das Windows gerade Musik abspielt.</summary>
+internal sealed class WindowsOutput(MMDevice device) : IOutput
 {
-    private readonly object _lock = new();
-    private MMDevice? _device;
-    private int _users;
+    private static readonly PropertyKey Enumerator = new(new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), 24);
 
-    public void Mute()
+    public static OutputMuter CreateMuter() =>
+        new(Current, Log.Write, bluetoothPause: TimeSpan.FromSeconds(1.5), step: TimeSpan.FromMilliseconds(100));
+
+    public static IOutput? Current()
     {
-        lock (_lock)
-        {
-            if (_users++ > 0) return;
-            try
-            {
-                using var enumerator = new MMDeviceEnumerator();
-                var device = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-                if (device.AudioEndpointVolume.Mute) { device.Dispose(); return; } // war schon stumm
-                device.AudioEndpointVolume.Mute = true;
-                _device = device;
-            }
-            catch (Exception) { /* Kein Ausgabegerät: Diktat trotzdem zulassen. */ }
-        }
+        using var enumerator = new MMDeviceEnumerator();
+        return enumerator.HasDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia)
+            ? new WindowsOutput(enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia))
+            : null;
     }
 
-    public void Restore()
+    public string Id => device.ID;
+    public bool Bluetooth { get; } = IsBluetooth(device);
+    public bool Muted { get => device.AudioEndpointVolume.Mute; set => device.AudioEndpointVolume.Mute = value; }
+    public float Volume
     {
-        lock (_lock)
-        {
-            if (_users == 0 || --_users > 0) return;
-            Unmute();
-        }
+        get => device.AudioEndpointVolume.MasterVolumeLevelScalar;
+        set => device.AudioEndpointVolume.MasterVolumeLevelScalar = Math.Clamp(value, 0, 1);
     }
 
-    public void RestoreNow()
+    private static bool IsBluetooth(MMDevice device)
     {
-        lock (_lock) { _users = 0; Unmute(); }
+        try { return device.Properties.Contains(Enumerator) && device.Properties[Enumerator].Value is string s && s.StartsWith("BTH", StringComparison.OrdinalIgnoreCase); }
+        catch (Exception) { return false; }
     }
 
-    private void Unmute()
-    {
-        try { if (_device is not null) _device.AudioEndpointVolume.Mute = false; }
-        catch (Exception) { /* Gerät wurde abgezogen. */ }
-        _device?.Dispose();
-        _device = null;
-    }
+    public void Dispose() => device.Dispose();
 }

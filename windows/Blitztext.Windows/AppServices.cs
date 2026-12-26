@@ -12,7 +12,7 @@ internal sealed class AppServices : ApplicationContext
     private readonly string _folder;
     private readonly KeyStore _keys;
     private readonly OpenAIClient _client;
-    private readonly OutputMuter _muter = new();
+    private readonly OutputMuter _muter = WindowsOutput.CreateMuter();
     private readonly HookThread _hooks;
     private readonly NotifyIcon _tray;
     private readonly ToolStripMenuItem _retry;
@@ -198,7 +198,8 @@ internal sealed class AppServices : ApplicationContext
         SystemEvents.SessionSwitch -= OnSessionSwitch;
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         if (_saveTimer.Enabled) SaveSettings();
-        _muter.RestoreNow();
+        // Dieselbe Art Thread wie beim Stummschalten, sonst lehnt Windows den Zugriff auf das Gerät ab.
+        Task.Run(_muter.RestoreNow).Wait(TimeSpan.FromSeconds(2));
         _tray.Visible = false;
         _tray.Dispose();
         _hooks.Dispose();
