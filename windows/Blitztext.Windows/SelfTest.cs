@@ -12,11 +12,11 @@ internal static class SelfTest
 {
     private sealed class FakeRecorder : IRecorder
     {
-        public static bool Silent;
+        public static bool Silent, Hang, FailStop;
         public float Level => 0.6f;
         public string Device => "Testmikrofon";
-        public void Start(string microphone) { }
-        public Task<byte[]> StopAsync() => Task.FromResult(Enumerable.Repeat((byte)(Silent ? 0 : 8), Wav.BytesPerSecond * 2).ToArray());
+        public void Start(string microphone) { if (Hang) Thread.Sleep(9000); }
+        public Task<byte[]> StopAsync() => FailStop ? throw new InvalidOperationException("waveInStop") : Task.FromResult(Enumerable.Repeat((byte)(Silent ? 0 : 8), Wav.BytesPerSecond * 2).ToArray());
         public void Dispose() { }
     }
 
@@ -39,7 +39,7 @@ internal static class SelfTest
         }
     }
 
-    private const int F8 = 0x77, Ctrl = 0xA2, Esc = 0x1B;
+    private const int F8 = 0x77, Ctrl = 0xA2, Esc = 0x1B, Win = 0x5B, Shift = 0xA0;
 
     public static int Run(string output)
     {
@@ -72,6 +72,31 @@ internal static class SelfTest
                 await Task.Delay(500);
                 Check("Zielfenster ist vorn", Native.GetForegroundWindow() == form.Handle);
 
+                // Tasten wie am Mac: nur Zusatztasten halten.
+                fake.Transcript = "Mit Win.";
+                Press(Win, true); Press(Shift, true);
+                await Task.Delay(300);
+                Check("Umschalt + Win startet die Aufnahme", app.Dictation.IsRecording);
+                Press(Shift, false); Press(Win, false);
+                await Task.Delay(900);
+                Check("Loslassen fügt ein, Startmenü bleibt zu", box.Text == "Mit Win." && Native.GetForegroundWindow() == form.Handle);
+                box.Clear();
+                Press(Ctrl, true); Press(Win, true);
+                await Task.Delay(300);
+                Press(Win, false); Press(Ctrl, false);
+                await Task.Delay(900);
+                Check("Strg + Win formuliert um", box.Text == "Freundlich formuliert." && Native.GetForegroundWindow() == form.Handle);
+                box.Clear();
+                var entries = app.History.Count;
+                Press(Win, true); Press(Shift, true);
+                await Task.Delay(150);
+                Press(0x87, true); Press(0x87, false);
+                Press(Shift, false); Press(Win, false);
+                await Task.Delay(600);
+                Check("Anderes Kürzel mit Umschalt + Win verwirft", !app.Dictation.IsRecording && app.History.Count == entries && app.Pill.StatusText == "");
+                app.ClearHistory();
+
+                app.Update(x => { x.Hotkeys[Mode.Dictation] = new(Mods.None, F8); x.Hotkeys[Mode.Calm] = new(Mods.Ctrl, F8); });
                 fake.Transcript = "Hallo Welt, schöne Grüße 😀";
                 Press(F8, true);
                 await Task.Delay(400);
@@ -139,6 +164,23 @@ internal static class SelfTest
                 Check("Stummes Mikrofon wird gemeldet statt gesendet", app.History.Count == before && !app.Dictation.HasFailedRecording);
                 Shot(app.Pill, output, "anzeige-stumm");
                 FakeRecorder.Silent = false;
+
+                FakeRecorder.FailStop = true;
+                await Tap();
+                await Task.Delay(500);
+                Check("Fehler beim Stoppen wird gemeldet", app.Pill.StatusText.Contains("nicht verfügbar"));
+                FakeRecorder.FailStop = false;
+                FakeRecorder.Hang = true;
+                await Tap();
+                await Task.Delay(300);
+                Check("Loslassen wird sofort angezeigt", app.Pill.StatusText.StartsWith("Wird verarbeitet"));
+                await Task.Delay(4300);
+                Check("Hängendes Mikrofon wird gemeldet", app.Pill.StatusText.Contains("antwortet nicht"));
+                FakeRecorder.Hang = false;
+                fake.Transcript = "Danach geht es weiter";
+                await Tap();
+                await Task.Delay(700);
+                Check("Danach klappt das nächste Diktat", Clipboard.GetText() == "Danach geht es weiter");
                 form.Close();
 
                 app.Update(x => x.Tone = Tone.Casual);
@@ -153,6 +195,17 @@ internal static class SelfTest
                 Press(Ctrl, true); Press(0x4B, true); Press(0x4B, false); Press(Ctrl, false);
                 await Task.Delay(200);
                 Check("Neue Taste wird erkannt", captured == new Hotkey(Mods.Ctrl, 0x4B));
+
+                captured = null;
+                app.CaptureHotkey(h => captured = h);
+                await Task.Delay(100);
+                Press(Ctrl, true); Press(Win, true); Press(Win, false); Press(Ctrl, false);
+                await Task.Delay(200);
+                Check("Strg + Win lässt sich belegen", captured == new Hotkey(Mods.Ctrl | Mods.Win, 0));
+
+                var protocol = File.ReadAllText(Path.Combine(data, "protokoll.txt"));
+                Check("Protokoll enthält keine Texte und keinen Key", protocol.Contains("Aufnahme") && !protocol.Contains("Hallo Welt") && !protocol.Contains("test-wert"));
+                app.Update(x => x.Hotkeys.Clear());
 
                 var window = app.OpenWindow();
                 for (var i = 0; i < window.Tabs.TabCount; i++)

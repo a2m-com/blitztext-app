@@ -32,6 +32,8 @@ internal sealed class PillForm : Form
         _hide.Tick += (_, _) => SetState(PillState.Hidden, "");
     }
 
+    public string StatusText => _state == PillState.Hidden ? "" : _text;
+
     protected override bool ShowWithoutActivation => true;
 
     protected override CreateParams CreateParams

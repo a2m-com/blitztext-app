@@ -14,9 +14,9 @@ Den vorhandenen Key vom Mac weiterverwenden: **Schlüsselbundverwaltung** öffne
 
 | Taste | Modus |
 |---|---|
-| F8 halten | Blitztext: Wortlaut |
-| F9 halten | Blitztext+: sauber formuliert |
-| Strg + F8 halten | Blitztext $%&!: Ärger in ruhigen Ton |
+| Umschalt + Win halten | Blitztext: Wortlaut (Mac: fn + Umschalt) |
+| Strg + Win halten | Blitztext+: sauber formuliert (Mac: fn + Control) |
+| Alt + Win halten | Blitztext $%&!: Ärger in ruhigen Ton (Mac: fn + Option) |
 | Strg + F9 halten | Blitztext :): mit Emojis |
 | Esc | laufende Aufnahme verwerfen |
 
@@ -24,8 +24,9 @@ Alle Belegungen lassen sich unter **Einstellungen > Tasten** ändern, auch auf M
 
 ## Wenn nichts passiert
 
-- **Keine Anzeige bei F8:** Die F-Tasten sind auf manchen Tastaturen (z. B. Surface) mit Sonderfunktionen belegt. Fn dazu drücken oder unter **Tasten** eine andere Taste wählen.
+- **Keine Anzeige beim Drücken:** Unter **Tasten** eine andere Belegung wählen. Die Fn-Taste selbst geht nicht, Windows meldet sie den Programmen nicht.
 - **Kein Ton:** Unter **Allgemein > Mikrofon** auf **Testen** klicken. Virtuelle Mikrofone (Oculus, Steam) liefern nur Stille.
+- **Sonst:** Rechtsklick auf das Symbol neben der Uhr, **Protokoll zeigen**. Darin stehen Gerät und Fehler, nie Texte oder der Key.
 
 ## Gut zu wissen
 

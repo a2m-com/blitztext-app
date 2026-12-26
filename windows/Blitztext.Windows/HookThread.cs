@@ -17,6 +17,7 @@ internal sealed class HookThread : IDisposable
     private SynchronizationContext _thread = null!;
     private nint _keyHook, _mouseHook;
     private volatile Action<Hotkey?>? _capture;
+    private Mods _captureMods;
 
     public HookThread(SynchronizationContext ui, Action<HotkeySignal, Mode> onSignal)
     {
@@ -39,7 +40,7 @@ internal sealed class HookThread : IDisposable
     public void Capture(Action<Hotkey?>? callback)
     {
         _capture = callback;
-        _thread.Post(_ => UpdateMouseHook(), null);
+        _thread.Post(_ => { _captureMods = Mods.None; UpdateMouseHook(); }, null);
     }
 
     /// <summary>Nach Sperren oder Ruhezustand fehlen Loslass-Ereignisse und manchmal der Hook selbst.</summary>
@@ -102,6 +103,17 @@ internal sealed class HookThread : IDisposable
                     FinishCapture(info.Vk == 0x1B ? null : new Hotkey(Native.CurrentMods(), info.Vk));
                     return 1;
                 }
+                if (_capture is not null && Hotkey.IsModifier(info.Vk))
+                {
+                    var combination = new Hotkey(_captureMods, 0);
+                    if (down)
+                    {
+                        _captureMods |= Hotkey.ModOf(info.Vk) | Native.CurrentMods();
+                        if (new Hotkey(_captureMods, 0).IsModifierOnly) MaskModifiers();
+                    }
+                    else if (combination.IsModifierOnly) FinishCapture(combination);
+                    else _captureMods = Mods.None;
+                }
                 if (_capture is null && Handle(_matcher.Key(info.Vk, down, Native.CurrentMods()))) return 1;
             }
         }
@@ -133,8 +145,12 @@ internal sealed class HookThread : IDisposable
         _ui.Post(_ => callback?.Invoke(hotkey), null);
     }
 
+    /// <summary>Unbelegte Taste dazwischen: Sonst öffnet das Loslassen von Win das Startmenü und das von Alt die Menüleiste.</summary>
+    private void MaskModifiers() => _thread.Post(_ => Native.SendKeys([(0xE8, true), (0xE8, false)], Native.OwnInput), null);
+
     private bool Handle(HotkeyResult result)
     {
+        if (result.Signal == HotkeySignal.Down && _matcher.Bindings.TryGetValue(result.Mode, out var key) && key.IsModifierOnly) MaskModifiers();
         if (result.Signal != HotkeySignal.None) _ui.Post(_ => _onSignal(result.Signal, result.Mode), null);
         return result.Swallow;
     }

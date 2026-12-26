@@ -112,7 +112,7 @@ internal sealed class SettingsForm : Form
                 {
                     if (IsDisposed) return;
                     if (hotkey is { IsValid: false })
-                        note.Text = "Diese Taste brauchst du zum Schreiben. Bitte mit Strg oder Alt kombinieren.";
+                        note.Text = "Das geht nicht allein. Bitte mit Strg, Alt oder Win kombinieren.";
                     else if (hotkey is not null && ModeInfo.All.FirstOrDefault(m => m != mode && _app.Settings.HotkeyFor(m) == hotkey, mode) is var other && other != mode)
                         note.Text = $"Schon vergeben an {ModeInfo.Name(other)}.";
                     else
@@ -125,8 +125,8 @@ internal sealed class SettingsForm : Form
             };
             Row(table, ModeInfo.Name(mode), button, note);
         }
-        Row(table, "", Hint("Klicke auf eine Belegung und drücke die neue Taste. Mittlere Maustaste und Seitentasten gehen auch, Esc bricht ab.\n\n" +
-                            "Passiert bei F8 nichts, sind die F-Tasten deiner Tastatur anders belegt: Fn dazu drücken oder hier eine andere Taste wählen.\n\n" +
+        Row(table, "", Hint("Klicke auf eine Belegung und drücke die neue Taste oder zwei Zusatztasten wie Strg + Win. Mittlere Maustaste und Seitentasten gehen auch, Esc bricht ab.\n\n" +
+                            "Die Fn-Taste meldet Windows den Programmen nicht. Ihre Rolle vom Mac übernimmt hier die Windows-Taste.\n\n" +
                             "In Programmen, die als Administrator laufen, reagiert Blitztext nicht. Das lässt Windows nicht zu."));
         Fill(table);
         return page;

@@ -22,6 +22,8 @@ internal sealed class AppServices : ApplicationContext
     public AppServices(string folder, KeyStore keys, OpenAIClient client, Func<IRecorder> recorder)
     {
         (_folder, _keys, _client) = (folder, keys, client);
+        Log.Open(folder);
+        Log.Write($"Start, Version {typeof(AppServices).Assembly.GetName().Version}");
         using (var stream = typeof(AppServices).Assembly.GetManifestResourceStream("Blitztext.ico")!) Icon = new Icon(stream, 256, 256);
         Settings = JsonStore.Load<AppSettings>(SettingsPath);
         History = JsonStore.Load<List<HistoryEntry>>(HistoryPath, b => ProtectedData.Unprotect(b, null, DataProtectionScope.CurrentUser));
@@ -44,6 +46,8 @@ internal sealed class AppServices : ApplicationContext
             _retry,
             new ToolStripMenuItem("Verlauf", null, (_, _) => OpenWindow().ShowHistory()),
             new ToolStripMenuItem("Einstellungen", null, (_, _) => OpenWindow()),
+            new ToolStripMenuItem("Protokoll zeigen", null, (_, _) =>
+                System.Diagnostics.Process.Start("notepad.exe", $"\"{Path.Combine(_folder, "protokoll.txt")}\"")),
             new ToolStripSeparator(),
             new ToolStripMenuItem("Beenden", null, (_, _) => ExitThread()),
         ]);
@@ -103,20 +107,22 @@ internal sealed class AppServices : ApplicationContext
     public async Task<(bool Ok, string Text)> TestMicrophoneAsync()
     {
         if (Dictation.IsRecording) return (false, "Es läuft gerade eine Aufnahme.");
-        using var recorder = new MicRecorder();
+        var recorder = new MicRecorder();
         var microphone = Settings.Microphone;
         try
         {
-            await Task.Run(() => recorder.Start(microphone));
+            await Task.Run(() => recorder.Start(microphone)).WaitAsync(TimeSpan.FromSeconds(4));
             var loudest = 0f;
             for (var i = 0; i < 60; i++) { await Task.Delay(50); loudest = Math.Max(loudest, recorder.Level); }
-            var pcm = await recorder.StopAsync();
+            var pcm = await Task.Run(recorder.StopAsync).WaitAsync(TimeSpan.FromSeconds(4));
             if (pcm.Length == 0 || Wav.IsSilent(pcm)) return (false, $"„{recorder.Device}“ liefert keinen Ton. Bitte ein anderes wählen.");
             return loudest < 0.3f
                 ? (false, $"„{recorder.Device}“ ist sehr leise. Näher herangehen oder lauter stellen.")
                 : (true, $"„{recorder.Device}“ funktioniert.");
         }
+        catch (TimeoutException) { return (false, $"„{recorder.Device}“ antwortet nicht. Bitte ein anderes wählen."); }
         catch (Exception e) { return (false, "Mikrofon nicht verfügbar: " + e.Message); }
+        finally { _ = Task.Run(recorder.Dispose); }
     }
 
     public void CaptureHotkey(Action<Hotkey?> done) => _hooks.Capture(done);

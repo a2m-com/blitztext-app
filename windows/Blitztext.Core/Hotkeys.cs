@@ -19,7 +19,15 @@ public sealed record Hotkey(Mods Mods, int Key, int MouseButton = 0)
     };
 
     [JsonIgnore]
-    public bool IsValid => MouseButton is >= 3 and <= 5 || (Key > 0 && !IsModifier(Key) && !NeedsModifier);
+    public bool IsValid => MouseButton is >= 3 and <= 5 || IsModifierOnly || (Key > 0 && !IsModifier(Key) && !NeedsModifier);
+
+    /// <summary>
+    /// Nur Zusatztasten halten, wie fn + Umschalt am Mac. Immer mit Windows-Taste: Strg + Alt wäre
+    /// AltGr, und die übrigen Paare kommen beim normalen Arbeiten ständig vor.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsModifierOnly =>
+        MouseButton == 0 && Key == 0 && Mods.HasFlag(Mods.Win) && Mods != Mods.Win;
 
     /// <summary>Schreibtasten ohne Strg, Alt oder Win würden beim Tippen ständig auslösen.</summary>
     [JsonIgnore]
@@ -42,10 +50,11 @@ public sealed record Hotkey(Mods Mods, int Key, int MouseButton = 0)
 
     public static Hotkey Default(Mode mode) => mode switch
     {
-        Mode.Dictation => new(Mods.None, 0x77),  // F8
-        Mode.Improve => new(Mods.None, 0x78),    // F9
-        Mode.Calm => new(Mods.Ctrl, 0x77),       // Strg + F8
-        _ => new(Mods.Ctrl, 0x78),               // Strg + F9
+        // Wie am Mac, nur mit der Windows-Taste statt fn. Die Fn-Taste meldet Windows den Programmen nicht.
+        Mode.Dictation => new(Mods.Win | Mods.Shift, 0),
+        Mode.Improve => new(Mods.Win | Mods.Ctrl, 0),
+        Mode.Calm => new(Mods.Win | Mods.Alt, 0),
+        _ => new(Mods.Ctrl, 0x78), // Strg + F9, für Cmd gibt es unter Windows keine Entsprechung
     };
 
     public override string ToString()
@@ -56,7 +65,7 @@ public sealed record Hotkey(Mods Mods, int Key, int MouseButton = 0)
         if (Mods.HasFlag(Mods.Alt)) parts.Add("Alt");
         if (Mods.HasFlag(Mods.Shift)) parts.Add("Umschalt");
         if (Mods.HasFlag(Mods.Win)) parts.Add("Win");
-        parts.Add(KeyName(Key));
+        if (Key > 0) parts.Add(KeyName(Key));
         return string.Join(" + ", parts);
     }
 
@@ -82,6 +91,7 @@ public sealed class HotkeyMatcher
     private readonly HashSet<int> _swallowedKeys = [];
     private Mode? _activeMode;
     private int _activeKey;
+    private Mods _activeMods; // nur bei reinen Zusatztasten
     private int _activeButton;
 
     public volatile IReadOnlyDictionary<Mode, Hotkey> Bindings = ModeInfo.All.ToDictionary(m => m, Hotkey.Default);
@@ -93,6 +103,12 @@ public sealed class HotkeyMatcher
         if (!down)
         {
             var swallow = _swallowedKeys.Remove(vk);
+            if (_activeMode is { } held && (_activeMods & Hotkey.ModOf(vk)) != 0)
+            {
+                // Zusatztasten nie verschlucken, sonst hält Windows sie weiter für gedrückt.
+                Release();
+                return new(HotkeySignal.Up, held, swallow);
+            }
             if (_activeMode is { } mode && _activeKey == vk)
             {
                 Release();
@@ -111,7 +127,27 @@ public sealed class HotkeyMatcher
             return new(HotkeySignal.Cancel, default, true);
         }
 
-        if (_activeMode is not null) return default;
+        var modifier = Hotkey.ModOf(vk);
+        if (_activeMode is not null)
+        {
+            if (_activeMods == Mods.None || modifier != Mods.None) return default;
+            // Es wird doch ein anderes Kürzel, z. B. Win + Umschalt + S: verwerfen und durchlassen.
+            Release();
+            return new(HotkeySignal.Cancel, default, false);
+        }
+
+        if (modifier != Mods.None)
+        {
+            if (mods.HasFlag(modifier)) return default; // Tastenwiederholung
+            foreach (var (mode, key) in Bindings)
+            {
+                if (!key.IsModifierOnly || key.Mods != (mods | modifier)) continue;
+                _activeMode = mode;
+                _activeMods = key.Mods;
+                return new(HotkeySignal.Down, mode, false);
+            }
+            return default;
+        }
 
         foreach (var (mode, key) in Bindings)
         {
@@ -157,6 +193,7 @@ public sealed class HotkeyMatcher
     {
         _activeMode = null;
         _activeKey = 0;
+        _activeMods = Mods.None;
         _activeButton = 0;
     }
 }

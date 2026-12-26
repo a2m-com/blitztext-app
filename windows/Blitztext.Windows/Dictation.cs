@@ -18,6 +18,8 @@ internal sealed class Dictation(
     // OpenAI nimmt höchstens 25 MB an, das wären gut 13 Minuten.
     private static readonly TimeSpan MaxDuration = TimeSpan.FromMinutes(12);
 
+    private static readonly TimeSpan DeviceTimeout = TimeSpan.FromSeconds(4);
+
     private Session? _session;
     private Job? _failed;
     private Task _previous = Task.CompletedTask;
@@ -57,14 +59,17 @@ internal sealed class Dictation(
         session.Started = Task.Run(() => session.Recorder.Start(microphone));
         try
         {
-            await session.Started;
-            if (mute && _session == session) await (session.Muted = Task.Run(muter.Mute));
+            await session.Started.WaitAsync(DeviceTimeout);
+            Log.Write($"Aufnahme läuft: {session.Recorder.Device}");
+            if (mute && _session == session) session.Muted = Task.Run(muter.Mute);
         }
         catch (Exception e)
         {
-            if (_session == session) SetIdle();
-            session.Recorder.Dispose();
-            StateChanged?.Invoke(PillState.Error, "Mikrofon nicht verfügbar: " + e.Message);
+            // Schon losgelassen? Dann meldet EndAsync den Fehler.
+            if (_session != session) return;
+            SetIdle();
+            Release(session);
+            ShowDeviceError(session, e);
             return;
         }
 
@@ -77,18 +82,26 @@ internal sealed class Dictation(
     {
         if (_session is not { } session) return;
         SetIdle();
-        try { await session.Started; }
-        catch (Exception) { return; } // schon in BeginAsync gemeldet
+        // Sofort zeigen, dass das Loslassen angekommen ist.
+        Show(discard ? PillState.Hidden : PillState.Working, discard ? "" : "Wird verarbeitet …");
 
-        var pcm = await session.Recorder.StopAsync();
-        session.Recorder.Dispose();
-        if (session.Muted is { } muted)
+        byte[] pcm;
+        try
         {
-            await muted;
-            await Task.Run(muter.Restore);
+            await session.Started.WaitAsync(DeviceTimeout);
+            // Nicht im Oberflächen-Thread: Manche Treiber hängen beim Stoppen.
+            pcm = await Task.Run(session.Recorder.StopAsync).WaitAsync(DeviceTimeout);
         }
+        catch (Exception e)
+        {
+            if (!discard) ShowDeviceError(session, e);
+            return;
+        }
+        finally { Release(session); }
+        Log.Write($"Aufnahme beendet: {Wav.Duration(pcm).TotalSeconds:0.0} s{(discard ? ", verworfen" : "")}");
 
-        if (discard) { Show(PillState.Hidden, ""); return; }
+        if (discard) return;
+        if (pcm.Length == 0) { Show(PillState.Error, $"„{session.Recorder.Device}“ liefert keinen Ton. Bitte in den Einstellungen ein anderes Mikrofon wählen."); return; }
         if (Wav.Duration(pcm) < Quality.MinimumDuration) { Show(PillState.Error, "Zu kurz. Taste beim Sprechen gedrückt halten."); return; }
         if (Wav.IsSilent(pcm))
         {
@@ -96,6 +109,26 @@ internal sealed class Dictation(
             return;
         }
         Enqueue(new Job(session.Mode, session.Target, pcm));
+    }
+
+    /// <summary>Gerät schließen und Ton wieder einschalten, ohne dass ein hängender Treiber die App aufhält.</summary>
+    private void Release(Session session)
+    {
+        _ = Task.Run(async () =>
+        {
+            try { await session.Started; } catch (Exception) { }
+            try { session.Recorder.Dispose(); }
+            catch (Exception e) { Log.Write("Mikrofon ließ sich nicht schließen: " + e.Message); }
+        });
+        if (session.Muted is { } muted) _ = Task.Run(async () => { await muted; muter.Restore(); });
+    }
+
+    private void ShowDeviceError(Session session, Exception e)
+    {
+        Log.Write($"Mikrofonfehler ({session.Recorder.Device}): {e.GetType().Name}: {e.Message}");
+        Show(PillState.Error, e is TimeoutException
+            ? $"„{session.Recorder.Device}“ antwortet nicht. Bitte in den Einstellungen ein anderes Mikrofon wählen."
+            : "Mikrofon nicht verfügbar: " + e.Message);
     }
 
     public void RetryFailed()
@@ -159,6 +192,7 @@ internal sealed class Dictation(
     /// <summary>Meldungen eines älteren Diktats verdecken nie eine laufende Aufnahme.</summary>
     private void Show(PillState state, string text)
     {
+        if (state is PillState.Done or PillState.Error) Log.Write($"{state}: {text}");
         if (_session is null) StateChanged?.Invoke(state, text);
     }
 }

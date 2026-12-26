@@ -5,7 +5,45 @@ using Xunit;
 public class HotkeyTests
 {
     private const int F8 = 0x77, Esc = 0x1B, A = 0x41;
-    private readonly HotkeyMatcher _m = new();
+    private const int Win = 0x5B, Shift = 0xA0, Ctrl = 0xA2;
+    private readonly HotkeyMatcher _m = new()
+    {
+        Bindings = new Dictionary<Mode, Hotkey> { [Mode.Dictation] = new(Mods.None, F8), [Mode.Calm] = new(Mods.Ctrl, F8) },
+    };
+
+    [Fact]
+    public void Nur_Zusatztasten_wie_am_Mac()
+    {
+        var m = new HotkeyMatcher();
+        Assert.Equal(default, m.Key(Win, true, Mods.None));
+        Assert.Equal(new(HotkeySignal.Down, Mode.Dictation, false), m.Key(Shift, true, Mods.Win));
+        Assert.Equal(default, m.Key(Shift, true, Mods.Win | Mods.Shift)); // Wiederholung
+        Assert.Equal(new(HotkeySignal.Up, Mode.Dictation, false), m.Key(Win, false, Mods.Win | Mods.Shift));
+        Assert.Equal(default, m.Key(Shift, false, Mods.Shift));
+        // Reihenfolge egal
+        m.Key(Ctrl, true, Mods.None);
+        Assert.Equal(new(HotkeySignal.Down, Mode.Improve, false), m.Key(Win, true, Mods.Ctrl));
+    }
+
+    [Fact]
+    public void Anderes_Kuerzel_verwirft_und_startet_nicht_neu()
+    {
+        var m = new HotkeyMatcher();
+        m.Key(Win, true, Mods.None);
+        m.Key(Shift, true, Mods.Win);
+        Assert.Equal(new(HotkeySignal.Cancel, default, false), m.Key(0x53, true, Mods.Win | Mods.Shift));
+        Assert.Equal(default, m.Key(Shift, true, Mods.Win | Mods.Shift));
+        Assert.Equal(default, m.Key(Shift, false, Mods.Win | Mods.Shift));
+    }
+
+    [Fact]
+    public void Zusatztasten_allein_nur_mit_Win()
+    {
+        Assert.True(new Hotkey(Mods.Ctrl | Mods.Win, 0).IsValid);
+        Assert.False(new Hotkey(Mods.Win, 0).IsValid);
+        Assert.False(new Hotkey(Mods.Ctrl | Mods.Alt, 0).IsValid); // AltGr
+        Assert.Equal("Strg + Win", Hotkey.Default(Mode.Improve).ToString());
+    }
 
     [Fact]
     public void Halten_und_Loslassen()
@@ -63,7 +101,7 @@ public class HotkeyTests
         Assert.True(new Hotkey(Mods.Ctrl, A).IsValid);
         Assert.False(new Hotkey(Mods.Ctrl, 0xA2).IsValid);
         Assert.All(ModeInfo.All, m => Assert.True(Hotkey.Default(m).IsValid));
-        Assert.Equal("Strg + F8", Hotkey.Default(Mode.Calm).ToString());
+        Assert.Equal("Strg + F9", Hotkey.Default(Mode.Emoji).ToString());
     }
 }
 
