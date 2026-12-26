@@ -1,42 +1,54 @@
 namespace Blitztext.Core;
 
-/// <summary>Ein Ausgabegerät (Lautsprecher, Kopfhörer).</summary>
-public interface IOutput : IDisposable
+/// <summary>Der Ton eines laufenden Programms auf einem Ausgabegerät (ein Regler im Lautstärkemixer).</summary>
+public interface IOutput
 {
+    /// <summary>Bleibt gleich, wenn das Programm neu startet.</summary>
     string Id { get; }
     bool Bluetooth { get; }
+    /// <summary>Gerade ist etwas zu hören.</summary>
+    bool Playing { get; }
     bool Muted { get; set; }
     /// <summary>0 bis 1</summary>
     float Volume { get; set; }
 }
 
 /// <summary>
-/// Schaltet die Wiedergabe während der Aufnahme stumm und blendet sie danach auf die alte Lautstärke ein.
-/// Bluetooth-Kopfhörer wechseln beim Aufnehmen in den Telefonmodus: Darum erst zurückkommen, wenn der Wechsel vorbei ist.
+/// Schaltet während der Aufnahme alle Programme stumm und blendet sie danach auf die alte Lautstärke ein.
+/// Nicht das Gerät: Bluetooth-Kopfhörer wechseln beim Aufnehmen in den Telefonmodus und vergessen dabei die Stummschaltung.
 /// </summary>
-public sealed class OutputMuter(Func<IOutput?> current, Action<string> log, TimeSpan bluetoothPause, TimeSpan step)
+/// <param name="visit">Geht alle Programme durch, die gerade einen Regler haben.</param>
+/// <param name="held">Noch stumme Programme vom letzten Mal, falls Blitztext mittendrin beendet wurde.</param>
+/// <param name="save">Merkt sich die stummen Programme mit ihrer alten Lautstärke.</param>
+public sealed class OutputMuter(
+    Action<Action<IOutput>> visit, Action<string> log, TimeSpan bluetoothPause, TimeSpan step,
+    Dictionary<string, float>? held = null, Action<Dictionary<string, float>>? save = null)
 {
     private const int Steps = 12;
 
     private readonly object _lock = new();
-    private readonly List<(IOutput Output, float Volume)> _held = [];
+    private readonly Dictionary<string, float> _held = held ?? [];
     private int _users;
     private int _run; // Jede neue Aktion bricht ein laufendes Einblenden ab.
+    private bool _bluetooth;
 
-    public void Mute()
+    /// <summary>Wahr, wenn gerade Musik auf Bluetooth-Kopfhörern lief. Ihr Rest ist dann noch unterwegs.</summary>
+    public bool Mute()
     {
         lock (_lock)
         {
             _users++;
             _run++;
-            MuteCurrent();
+            var playing = MuteAll();
+            log($"Stumm: {_held.Count} Programme{(playing ? ", Musik über Bluetooth" : "")}");
+            return playing;
         }
     }
 
-    /// <summary>Nach dem Öffnen des Mikrofons: Der Moduswechsel kann Gerät oder Stummschaltung geändert haben.</summary>
+    /// <summary>Beim Moduswechsel legen Programme ihren Ton manchmal neu an. Der wird hier mit stumm.</summary>
     public void Refresh()
     {
-        lock (_lock) { if (_users > 0) MuteCurrent(); }
+        lock (_lock) { if (_users > 0) MuteAll(); }
     }
 
     public async Task RestoreAsync()
@@ -47,66 +59,87 @@ public sealed class OutputMuter(Func<IOutput?> current, Action<string> log, Time
         {
             if (_users == 0 || --_users > 0) return;
             run = ++_run;
-            pause = _held.Any(h => Try(() => h.Output.Bluetooth));
+            pause = _bluetooth;
         }
-        if (pause) await Task.Delay(bluetoothPause);
+        for (var waited = TimeSpan.Zero; pause && waited < bluetoothPause; waited += step)
+        {
+            await Task.Delay(step);
+            lock (_lock)
+            {
+                if (run != _run) return;
+                MuteAll();
+            }
+        }
         for (var i = 0; i <= Steps; i++)
         {
             if (i > 0) await Task.Delay(step);
             lock (_lock)
             {
                 if (run != _run) return; // Neues Diktat: bleibt stumm, die alte Lautstärke ist gemerkt.
-                foreach (var (output, volume) in _held)
-                {
-                    if (i == 0) Try(() => { log($"Ton kommt zurück: {output.Volume:P0} auf {volume:P0}"); return true; });
-                    Try(() => { output.Volume = volume * i / Steps; return true; });
-                    if (i == 0) Try(() => { output.Muted = false; return true; });
-                }
-                if (i == Steps) Release();
+                Restore((float)i / Steps);
             }
         }
+        log("Ton ist zurück");
     }
 
-    /// <summary>Sofort und ohne Einblenden, etwa beim Beenden.</summary>
+    /// <summary>Sofort und ohne Einblenden, etwa beim Beenden oder nach einem Absturz.</summary>
     public void RestoreNow()
     {
         lock (_lock)
         {
             _users = 0;
             _run++;
-            foreach (var (output, volume) in _held)
-            {
-                Try(() => { output.Volume = volume; return true; });
-                Try(() => { output.Muted = false; return true; });
-            }
-            Release();
+            Restore(1);
         }
     }
 
-    private void MuteCurrent()
+    private bool MuteAll()
     {
-        foreach (var (output, _) in _held) Try(() => { output.Muted = true; return true; });
-        Try(() =>
+        var playing = false;
+        var before = _held.Count;
+        Visit(output =>
         {
-            if (current() is not { } output) return false;
-            if (output.Muted || _held.Any(h => h.Output.Id == output.Id)) { output.Dispose(); return false; }
-            var volume = output.Volume;
+            if (!_held.ContainsKey(output.Id))
+            {
+                if (output.Muted) return; // vom Nutzer stumm geschaltet
+                _held[output.Id] = output.Volume;
+            }
+            if (output.Muted) return;
+            _bluetooth |= output.Bluetooth;
+            playing |= output.Bluetooth && output.Playing;
             output.Muted = true;
-            _held.Add((output, volume));
-            return true;
         });
+        if (_held.Count != before) Save();
+        return playing;
     }
 
-    private void Release()
+    private void Restore(float share)
     {
-        foreach (var (output, _) in _held) Try(() => { output.Dispose(); return true; });
-        _held.Clear();
+        var done = new HashSet<string>();
+        Visit(output =>
+        {
+            if (!_held.TryGetValue(output.Id, out var volume)) return;
+            output.Volume = volume * share;
+            if (output.Muted) output.Muted = false;
+            done.Add(output.Id);
+        });
+        if (share < 1) return;
+        // Beendete Programme bleiben gemerkt: Windows startet sie sonst beim nächsten Mal stumm.
+        foreach (var id in done) _held.Remove(id);
+        _bluetooth = false;
+        if (done.Count > 0) Save();
     }
 
     // Kein oder ein abgezogenes Ausgabegerät darf das Diktat nie aufhalten.
-    private static bool Try(Func<bool> action)
+    private void Visit(Action<IOutput> action)
     {
-        try { return action(); }
-        catch (Exception) { return false; }
+        try { visit(output => { try { action(output); } catch (Exception) { } }); }
+        catch (Exception e) { log("Ton nicht erreichbar: " + e.Message); }
+    }
+
+    private void Save()
+    {
+        try { save?.Invoke(_held); }
+        catch (Exception e) { log("Ton-Merker nicht gespeichert: " + e.Message); }
     }
 }

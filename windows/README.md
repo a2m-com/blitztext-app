@@ -4,7 +4,7 @@ Taste halten, sprechen, loslassen: Der Text steht dort, wo der Cursor ist. Windo
 
 ## Installieren
 
-1. `Blitztext-Setup-1.0.4.exe` starten. Administratorrechte sind nicht nötig.
+1. `Blitztext-Setup-1.0.5.exe` starten. Administratorrechte sind nicht nötig.
 2. Windows warnt eventuell („Der Computer wurde durch Windows geschützt“), weil das Setup nicht signiert ist: **Weitere Informationen > Trotzdem ausführen**.
 3. Beim ersten Start den OpenAI API-Key einfügen und auf **Prüfen und speichern** klicken.
 

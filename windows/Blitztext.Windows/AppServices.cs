@@ -12,7 +12,7 @@ internal sealed class AppServices : ApplicationContext
     private readonly string _folder;
     private readonly KeyStore _keys;
     private readonly OpenAIClient _client;
-    private readonly OutputMuter _muter = WindowsOutput.CreateMuter();
+    private readonly OutputMuter _muter;
     private readonly HookThread _hooks;
     private readonly NotifyIcon _tray;
     private readonly ToolStripMenuItem _retry;
@@ -28,6 +28,8 @@ internal sealed class AppServices : ApplicationContext
         Settings = JsonStore.Load<AppSettings>(SettingsPath);
         History = JsonStore.Load<List<HistoryEntry>>(HistoryPath, b => ProtectedData.Unprotect(b, null, DataProtectionScope.CurrentUser));
 
+        _muter = ProgramOutput.CreateMuter(Path.Combine(folder, "stumm.json"));
+        _ = Task.Run(_muter.RestoreNow); // falls Blitztext oder der PC mitten in einer Aufnahme ausging
         Dictation = new Dictation(recorder, client, keys.Load, () => Settings, _muter);
         Pill = new PillForm(() => Dictation.Level, () => Dictation.IsListening);
         _ = Pill.Handle; // Fenster jetzt anlegen, damit die erste Anzeige sofort kommt

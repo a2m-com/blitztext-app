@@ -249,17 +249,19 @@ internal static class SelfTest
 
                 await Task.Run(async () =>
                 {
-                    var muter = WindowsOutput.CreateMuter();
-                    using var output = WindowsOutput.Current();
-                    if (output is null) log.WriteLine("INFO    Kein Ausgabegerät");
-                    var volume = output?.Volume;
+                    var file = Path.Combine(data, "stumm-test.json");
+                    var muter = ProgramOutput.CreateMuter(file);
+                    var programs = 0;
+                    ProgramOutput.Visit(_ => programs++);
+                    log.WriteLine($"INFO    Programme mit Ton: {programs}");
                     muter.Mute();
-                    if (output is not null) Check("Musik ist während der Aufnahme stumm", output.Muted);
+                    var loud = 0;
+                    ProgramOutput.Visit(o => { if (!o.Muted) loud++; });
+                    Check("Während der Aufnahme sind alle Programme stumm", loud == 0);
                     await muter.RestoreAsync();
-                    if (output is not null) Check("Musik kommt gleich laut zurück", !output.Muted && Math.Abs(output.Volume - volume!.Value) < 0.02);
                     muter.Mute();
                     muter.RestoreNow();
-                    Check("Stummschalten ohne Absturz", output is null || !output.Muted);
+                    Check("Danach ist kein Programm mehr vorgemerkt", JsonStore.Load<Dictionary<string, float>>(file).Count == 0);
                 });
                 try { using var mic = new MicRecorder(); mic.Start(""); await Task.Delay(300); log.WriteLine($"INFO    Mikrofon: {(await mic.StopAsync()).Length} Byte"); }
                 catch (Exception e) { log.WriteLine("INFO    Mikrofon: " + e.Message); }

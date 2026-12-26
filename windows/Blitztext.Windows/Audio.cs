@@ -94,36 +94,47 @@ internal sealed class MicRecorder : IRecorder
     public void Dispose() => _wave?.Dispose();
 }
 
-/// <summary>Das Gerät, über das Windows gerade Musik abspielt.</summary>
-internal sealed class WindowsOutput(MMDevice device) : IOutput
+/// <summary>Ein Programm im Lautstärkemixer von Windows.</summary>
+internal sealed class ProgramOutput(AudioSessionControl session, bool bluetooth) : IOutput
 {
     private static readonly PropertyKey Enumerator = new(new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), 24);
 
-    public static OutputMuter CreateMuter() =>
-        new(Current, Log.Write, bluetoothPause: TimeSpan.FromSeconds(1.5), step: TimeSpan.FromMilliseconds(100));
+    /// <param name="file">Hier stehen die stummen Programme, bis ihr Ton zurück ist.</param>
+    public static OutputMuter CreateMuter(string file) => new(
+        Visit, Log.Write, bluetoothPause: TimeSpan.FromSeconds(1.5), step: TimeSpan.FromMilliseconds(100),
+        JsonStore.Load<Dictionary<string, float>>(file), held => JsonStore.WriteAtomic(file, JsonStore.Serialize(held)));
 
-    public static IOutput? Current()
+    public static void Visit(Action<IOutput> action)
     {
         using var enumerator = new MMDeviceEnumerator();
-        return enumerator.HasDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia)
-            ? new WindowsOutput(enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia))
-            : null;
+        foreach (var device in enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
+        {
+            using (device)
+            {
+                try
+                {
+                    var bluetooth = IsBluetooth(device);
+                    var sessions = device.AudioSessionManager.Sessions;
+                    for (var i = 0; i < sessions.Count; i++)
+                    {
+                        using var session = sessions[i];
+                        action(new ProgramOutput(session, bluetooth));
+                    }
+                }
+                catch (Exception) { /* Ein Gerät verschwindet mitten im Durchgehen: die anderen trotzdem. */ }
+            }
+        }
     }
 
-    public string Id => device.ID;
-    public bool Bluetooth { get; } = IsBluetooth(device);
-    public bool Muted { get => device.AudioEndpointVolume.Mute; set => device.AudioEndpointVolume.Mute = value; }
-    public float Volume
-    {
-        get => device.AudioEndpointVolume.MasterVolumeLevelScalar;
-        set => device.AudioEndpointVolume.MasterVolumeLevelScalar = Math.Clamp(value, 0, 1);
-    }
+    public string Id { get; } = session.GetSessionIdentifier;
+    public bool Bluetooth => bluetooth;
+    public bool Playing => session.AudioMeterInformation.MasterPeakValue > 0.001f;
+    public bool Muted { get => session.SimpleAudioVolume.Mute; set => session.SimpleAudioVolume.Mute = value; }
+    public float Volume { get => session.SimpleAudioVolume.Volume; set => session.SimpleAudioVolume.Volume = Math.Clamp(value, 0, 1); }
 
     private static bool IsBluetooth(MMDevice device)
     {
         try { return device.Properties.Contains(Enumerator) && device.Properties[Enumerator].Value is string s && s.StartsWith("BTH", StringComparison.OrdinalIgnoreCase); }
         catch (Exception) { return false; }
     }
-
-    public void Dispose() => device.Dispose();
 }

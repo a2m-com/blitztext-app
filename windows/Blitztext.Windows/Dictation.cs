@@ -20,6 +20,8 @@ internal sealed class Dictation(
 
     private static readonly TimeSpan DeviceTimeout = TimeSpan.FromSeconds(4);
 
+    private static readonly TimeSpan MusicTail = TimeSpan.FromMilliseconds(200);
+
     private Session? _session;
     private Job? _failed;
     private Task _previous = Task.CompletedTask;
@@ -59,17 +61,19 @@ internal sealed class Dictation(
         var microphone = settings().Microphone;
         var mute = settings().MuteWhileRecording;
         // Erst stumm, dann das Mikrofon: Sonst scheppert die Musik im Telefonmodus der Bluetooth-Kopfhörer.
-        var muted = mute ? session.Muted = Task.Run(muter.Mute) : Task.CompletedTask;
+        var muted = mute ? Task.Run(muter.Mute) : Task.FromResult(false);
+        if (mute) session.Muted = muted;
         session.Started = Task.Run(async () =>
         {
-            await Task.WhenAny(muted, Task.Delay(300));
+            // Was schon zum Kopfhörer unterwegs ist, erst ausklingen lassen.
+            if (await Task.WhenAny(muted, Task.Delay(500)) == muted && await muted) await Task.Delay(MusicTail);
             session.Recorder.Start(microphone);
         });
         try
         {
             await session.Started.WaitAsync(DeviceTimeout);
             Log.Write($"Aufnahme läuft: {session.Recorder.Device}");
-            if (mute) _ = Task.Run(muter.Refresh);
+            if (mute) _ = KeepMutedAsync(session);
         }
         catch (Exception e)
         {
@@ -84,6 +88,15 @@ internal sealed class Dictation(
         // Falls das Loslassen nie ankommt, endet die Aufnahme von selbst.
         await Task.Delay(MaxDuration);
         if (_session == session) await EndAsync(discard: false);
+    }
+
+    private async Task KeepMutedAsync(Session session)
+    {
+        while (_session == session)
+        {
+            await Task.Run(muter.Refresh);
+            await Task.Delay(session.Recorder.Ready ? 500 : 60);
+        }
     }
 
     public async Task EndAsync(bool discard)
