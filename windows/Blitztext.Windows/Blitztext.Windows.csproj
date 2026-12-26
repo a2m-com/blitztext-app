@@ -11,7 +11,7 @@
     <RootNamespace>Blitztext.Windows</RootNamespace>
     <ApplicationIcon>Blitztext.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
     <Product>Blitztext</Product>
     <SatelliteResourceLanguages>de</SatelliteResourceLanguages>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>

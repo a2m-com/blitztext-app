@@ -31,6 +31,8 @@ internal sealed class Dictation(
 
     public bool IsRecording => _session is not null;
     public float Level => _session?.Recorder.Level ?? 0;
+    /// <summary>Das Mikrofon hört schon zu.</summary>
+    public bool IsListening => _session?.Recorder.Ready ?? false;
     public bool HasFailedRecording => _failed is not null;
 
     public void OnSignal(HotkeySignal signal, Mode mode)
@@ -101,6 +103,7 @@ internal sealed class Dictation(
         Log.Write($"Aufnahme beendet: {Wav.Duration(pcm).TotalSeconds:0.0} s{(discard ? ", verworfen" : "")}");
 
         if (discard) return;
+        if (!session.Recorder.Ready) { Show(PillState.Error, "Das Mikrofon war noch nicht bereit. Sprich erst, wenn die Anzeige rot ist."); return; }
         if (pcm.Length == 0) { Show(PillState.Error, $"„{session.Recorder.Device}“ liefert keinen Ton. Bitte in den Einstellungen ein anderes Mikrofon wählen."); return; }
         if (Wav.Duration(pcm) < Quality.MinimumDuration) { Show(PillState.Error, "Zu kurz. Taste beim Sprechen gedrückt halten."); return; }
         if (Wav.IsSilent(pcm))

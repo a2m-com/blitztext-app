@@ -75,8 +75,8 @@ internal sealed class SettingsForm : Form
         {
             test.Enabled = false;
             micStatus.ForeColor = SystemColors.GrayText;
-            micStatus.Text = "Bitte drei Sekunden sprechen …";
-            var (ok, text) = await _app.TestMicrophoneAsync();
+            micStatus.Text = "Mikrofon startet …";
+            var (ok, text) = await _app.TestMicrophoneAsync(() => { if (!IsDisposed) micStatus.Text = "Jetzt drei Sekunden sprechen …"; });
             if (IsDisposed) return;
             micStatus.ForeColor = ok ? Color.SeaGreen : Color.Firebrick;
             micStatus.Text = text;

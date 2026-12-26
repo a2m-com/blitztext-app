@@ -9,6 +9,8 @@ internal interface IRecorder : IDisposable
     float Level { get; }
     /// <summary>Name des Geräts, das wirklich aufnimmt.</summary>
     string Device { get; }
+    /// <summary>Es kommt wirklich Ton an. Bluetooth-Mikrofone brauchen dafür ein bis zwei Sekunden.</summary>
+    bool Ready { get; }
     void Start(string microphone);
     Task<byte[]> StopAsync();
 }
@@ -19,6 +21,13 @@ internal sealed class MicRecorder : IRecorder
     private readonly MemoryStream _pcm = new();
     private readonly TaskCompletionSource _stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private WaveInEvent? _wave;
+    private readonly System.Diagnostics.Stopwatch _clock = new();
+    private volatile bool _ready;
+
+    // Manche Geräte liefern in der Stille reine Nullen. Dann nicht ewig auf Rauschen warten.
+    private static readonly TimeSpan MaxWarmUp = TimeSpan.FromSeconds(2.5);
+
+    public bool Ready => _ready;
 
     public float Level { get; private set; }
     public string Device { get; private set; } = "Mikrofon";
@@ -39,6 +48,7 @@ internal sealed class MicRecorder : IRecorder
 
     public void Start(string microphone)
     {
+        _clock.Start();
         var devices = Devices();
         if (devices.Count == 0) throw new InvalidOperationException("Es ist kein Mikrofon angeschlossen.");
         var standard = StandardName();
@@ -54,10 +64,17 @@ internal sealed class MicRecorder : IRecorder
         {
             lock (_pcm) _pcm.Write(e.Buffer, 0, e.BytesRecorded);
             long sum = 0;
+            var sound = false;
             for (var i = 0; i + 1 < e.BytesRecorded; i += 2)
             {
                 long sample = BitConverter.ToInt16(e.Buffer, i);
                 sum += sample * sample;
+                sound |= sample != 0;
+            }
+            if (!_ready && e.BytesRecorded > 0 && (sound || _clock.Elapsed > MaxWarmUp))
+            {
+                _ready = true;
+                Log.Write($"Mikrofon bereit nach {_clock.Elapsed.TotalSeconds:0.0} s{(sound ? "" : " (noch ohne Ton)")}");
             }
             var rms = Math.Sqrt(sum / Math.Max(1.0, e.BytesRecorded / 2.0)) / 32768;
             Level = (float)Math.Clamp((20 * Math.Log10(rms + 1e-6) + 50) / 50, 0, 1);

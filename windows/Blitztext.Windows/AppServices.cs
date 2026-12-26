@@ -29,7 +29,7 @@ internal sealed class AppServices : ApplicationContext
         History = JsonStore.Load<List<HistoryEntry>>(HistoryPath, b => ProtectedData.Unprotect(b, null, DataProtectionScope.CurrentUser));
 
         Dictation = new Dictation(recorder, client, keys.Load, () => Settings, _muter);
-        Pill = new PillForm(() => Dictation.Level);
+        Pill = new PillForm(() => Dictation.Level, () => Dictation.IsListening);
         _ = Pill.Handle; // Fenster jetzt anlegen, damit die erste Anzeige sofort kommt
 
         _hooks = new HookThread(SynchronizationContext.Current!, Dictation.OnSignal);
@@ -104,7 +104,7 @@ internal sealed class AppServices : ApplicationContext
     }
 
     /// <summary>Hört drei Sekunden zu, ohne etwas an OpenAI zu schicken.</summary>
-    public async Task<(bool Ok, string Text)> TestMicrophoneAsync()
+    public async Task<(bool Ok, string Text)> TestMicrophoneAsync(Action? listening = null)
     {
         if (Dictation.IsRecording) return (false, "Es läuft gerade eine Aufnahme.");
         var recorder = new MicRecorder();
@@ -112,6 +112,8 @@ internal sealed class AppServices : ApplicationContext
         try
         {
             await Task.Run(() => recorder.Start(microphone)).WaitAsync(TimeSpan.FromSeconds(4));
+            for (var i = 0; i < 80 && !recorder.Ready; i++) await Task.Delay(50);
+            listening?.Invoke();
             var loudest = 0f;
             for (var i = 0; i < 60; i++) { await Task.Delay(50); loudest = Math.Max(loudest, recorder.Level); }
             var pcm = await Task.Run(recorder.StopAsync).WaitAsync(TimeSpan.FromSeconds(4));

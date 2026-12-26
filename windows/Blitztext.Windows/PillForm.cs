@@ -9,13 +9,15 @@ internal sealed class PillForm : Form
     private readonly System.Windows.Forms.Timer _frame = new() { Interval = 50 };
     private readonly System.Windows.Forms.Timer _hide = new();
     private readonly Func<float> _level;
+    private readonly Func<bool> _listening;
+    private bool _ready;
     private readonly float[] _bars = new float[14];
     private PillState _state = PillState.Hidden;
     private string _text = "";
 
-    public PillForm(Func<float> level)
+    public PillForm(Func<float> level, Func<bool> listening)
     {
-        _level = level;
+        (_level, _listening) = (level, listening);
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
@@ -27,12 +29,20 @@ internal sealed class PillForm : Form
         {
             Array.Copy(_bars, 1, _bars, 0, _bars.Length - 1);
             _bars[^1] = _level();
+            if (_state == PillState.Recording && !_ready && _listening())
+            {
+                _ready = true;
+                Place();
+            }
             Invalidate();
         };
         _hide.Tick += (_, _) => SetState(PillState.Hidden, "");
     }
 
-    public string StatusText => _state == PillState.Hidden ? "" : _text;
+    /// <summary>Rot heißt: jetzt sprechen. Vorher ginge der Anfang verloren.</summary>
+    private bool Waiting => _state == PillState.Recording && !_ready;
+
+    public string StatusText => _state == PillState.Hidden ? "" : Waiting ? "Moment …" : _text;
 
     protected override bool ShowWithoutActivation => true;
 
@@ -53,7 +63,7 @@ internal sealed class PillForm : Form
         (_state, _text) = (state, text);
         _hide.Stop();
         _frame.Enabled = state is PillState.Recording or PillState.Working;
-        if (state == PillState.Recording) Array.Clear(_bars);
+        if (state == PillState.Recording) { Array.Clear(_bars); _ready = false; }
         if (state == PillState.Hidden) { Hide(); return; }
         if (state is PillState.Done or PillState.Error)
         {
@@ -70,9 +80,9 @@ internal sealed class PillForm : Form
     private void Place()
     {
         var area = Screen.FromPoint(Cursor.Position).WorkingArea;
-        var bars = _state == PillState.Recording ? S(14 * 6 + 10) : 0;
+        var bars = _state == PillState.Recording && !Waiting ? S(14 * 6 + 10) : 0;
         var maxText = Math.Min(S(520), area.Width - S(120));
-        var size = TextRenderer.MeasureText(_text, Font, new Size(maxText, 0), TextFormatFlags.WordBreak);
+        var size = TextRenderer.MeasureText(StatusText, Font, new Size(maxText, 0), TextFormatFlags.WordBreak);
         Size = new Size(size.Width + bars + S(54), Math.Max(S(40), size.Height + S(18)));
         Location = new Point(area.Left + (area.Width - Width) / 2, area.Bottom - Height - S(24));
         using var path = Rounded(new Rectangle(0, 0, Width, Height), S(20));
@@ -87,6 +97,7 @@ internal sealed class PillForm : Form
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var accent = _state switch
         {
+            PillState.Recording when Waiting => Color.FromArgb(150, 150, 165),
             PillState.Recording => Color.FromArgb(255, 107, 107),
             PillState.Working => Color.FromArgb(167, 155, 255),
             PillState.Done => Color.FromArgb(94, 214, 150),
@@ -97,7 +108,7 @@ internal sealed class PillForm : Form
         g.FillEllipse(brush, S(18), (Height - dot) / 2, dot, dot);
 
         var left = S(38);
-        if (_state == PillState.Recording)
+        if (_state == PillState.Recording && !Waiting)
         {
             foreach (var level in _bars)
             {
@@ -107,7 +118,7 @@ internal sealed class PillForm : Form
             }
             left += S(10);
         }
-        TextRenderer.DrawText(g, _text, Font, new Rectangle(left, 0, Width - left - S(12), Height), Color.White,
+        TextRenderer.DrawText(g, StatusText, Font, new Rectangle(left, 0, Width - left - S(12), Height), Color.White,
             TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
     }
 

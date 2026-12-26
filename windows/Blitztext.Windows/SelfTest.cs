@@ -12,7 +12,8 @@ internal static class SelfTest
 {
     private sealed class FakeRecorder : IRecorder
     {
-        public static bool Silent, Hang, FailStop;
+        public static bool Silent, Hang, FailStop, WarmingUp;
+        public bool Ready => !WarmingUp;
         public float Level => 0.6f;
         public string Device => "Testmikrofon";
         public void Start(string microphone) { if (Hang) Thread.Sleep(9000); }
@@ -164,6 +165,25 @@ internal static class SelfTest
                 Check("Stummes Mikrofon wird gemeldet statt gesendet", app.History.Count == before && !app.Dictation.HasFailedRecording);
                 Shot(app.Pill, output, "anzeige-stumm");
                 FakeRecorder.Silent = false;
+
+                // Bluetooth-Mikrofon, das erst noch anläuft.
+                FakeRecorder.WarmingUp = true;
+                Press(F8, true);
+                await Task.Delay(250);
+                Check("Anzeige wartet, bis das Mikrofon hört", app.Pill.StatusText == "Moment …");
+                Shot(app.Pill, output, "anzeige-warten");
+                FakeRecorder.WarmingUp = false;
+                await Task.Delay(200);
+                Check("Danach zeigt sie die Aufnahme", app.Pill.StatusText == "Blitztext");
+                fake.Transcript = "Mit Anfang";
+                Press(F8, false);
+                await Task.Delay(700);
+                Check("Diktat nach dem Warten kommt an", Clipboard.GetText() == "Mit Anfang");
+                FakeRecorder.WarmingUp = true;
+                await Tap();
+                await Task.Delay(400);
+                Check("Zu früh losgelassen wird erklärt", app.Pill.StatusText.Contains("noch nicht bereit"));
+                FakeRecorder.WarmingUp = false;
 
                 FakeRecorder.FailStop = true;
                 await Tap();
