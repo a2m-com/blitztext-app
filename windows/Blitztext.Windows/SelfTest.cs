@@ -76,6 +76,7 @@ internal static class SelfTest
                 Check("Taste startet die Aufnahme", app.Dictation.IsRecording);
                 Shot(app.Pill, output, "anzeige-aufnahme");
                 Check("Anzeige nimmt den Fokus nicht weg", Native.GetForegroundWindow() == form.Handle);
+                Check("Anzeige bleibt trotzdem sichtbar vorn", app.Pill.Visible);
                 Press(F8, false);
                 await Task.Delay(900);
                 Check("Diktat wird eingefügt", box.Text == fake.Transcript);

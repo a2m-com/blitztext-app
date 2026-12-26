@@ -17,7 +17,7 @@ This is a learning and experimentation project, not a polished product.
 
 ## Important Preview Notes
 
-- macOS only.
+- macOS app in this folder, Windows version in [windows/](windows/README.md).
 - Bring your own OpenAI API key.
 - No hosted Blitztext backend is included or provided.
 - In online mode, audio and text are sent directly from the app to the OpenAI API.

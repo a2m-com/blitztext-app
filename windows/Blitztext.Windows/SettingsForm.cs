@@ -12,7 +12,7 @@ internal sealed class SettingsForm : Form
         Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, HeaderStyle = ColumnHeaderStyle.Nonclickable,
         ShowItemToolTips = true, MultiSelect = false, HideSelection = false,
     };
-    private readonly TextBox _key = new() { UseSystemPasswordChar = true, Width = 330, AccessibleName = "OpenAI API-Key" };
+    private readonly TextBox _key = new() { UseSystemPasswordChar = true, Width = 260, AccessibleName = "OpenAI API-Key" };
     private readonly Label _keyStatus = Hint("");
     private bool _loading = true;
 

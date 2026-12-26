@@ -18,7 +18,6 @@ internal sealed class PillForm : Form
         _level = level;
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
-        TopMost = true;
         StartPosition = FormStartPosition.Manual;
         BackColor = Color.FromArgb(28, 27, 38);
         Font = new Font("Segoe UI", 10f);
@@ -40,7 +39,9 @@ internal sealed class PillForm : Form
         get
         {
             var p = base.CreateParams;
-            p.ExStyle |= 0x08000000 | 0x80 | 0x20; // nicht aktivierbar, nicht in Alt+Tab, Klicks gehen hindurch
+            // Nicht aktivierbar, nicht in Alt+Tab, Klicks gehen hindurch, immer vorn.
+            // Bewusst nicht über TopMost: Damit holt sich das Fenster beim Anzeigen den Fokus.
+            p.ExStyle |= 0x08000000 | 0x80 | 0x20 | 0x8;
             return p;
         }
     }
